@@ -1,17 +1,32 @@
 """Skema TypedDict AgentState yang dibagi antar node pada LangGraph."""
 
-from typing import Any, TypedDict
+from typing import Any, Literal, TypedDict
+
+AgentRunStatus = Literal[
+    "running",
+    "waiting_gate_1",
+    "rejected_uncertainty",
+    "waiting_buyer",
+    "waiting_gate_2",
+    "completed",
+    "cancelled",
+]
 
 
 class AgentState(TypedDict, total=False):
-    """Placeholder state utama eksekusi agen AgroMatch."""
+    """State utama eksekusi agen Sora (SoraGeo) selaras dengan docs/api-contract.md."""
 
     run_id: str
+    thread_id: str
+    status: AgentRunStatus
     goal: str
-    status: str
+    plot_codes: list[str]
     trace_logs: list[dict[str, Any]]
-    uncertainty_flagged: bool
+    forecast: dict[str, Any] | None
     allocations: list[dict[str, Any]]
-    gate_1_decision: dict[str, Any]
-    buyer_reply: dict[str, Any]
-    gate_2_decision: dict[str, Any]
+    route_geojson: dict[str, Any] | None
+    uncertainty_alert: dict[str, Any] | None
+    gate_1_decision: dict[str, Any] | None
+    buyer_replies: list[dict[str, Any]]
+    gate_2_decision: dict[str, Any] | None
+    final_order: dict[str, Any] | None

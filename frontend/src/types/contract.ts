@@ -1,49 +1,269 @@
 // TypeScript interface kontrak API antara FastAPI dan Next.js.
-// TODO: Lengkapi field sesuai finalisasi docs/api-contract.md.
+// Diselaraskan dengan docs/api-contract.md (skema wire snake_case).
 
-export interface Plot {
+// Standar koordinat GeoJSON / MapLibre / PostGIS: [longitude, latitude] (WGS84 / EPSG:4326).
+export type LonLat = [number, number];
+
+export interface GeoJsonPolygon {
+  type: "Polygon";
+  coordinates: LonLat[][];
+}
+
+export interface GeoJsonPoint {
+  type: "Point";
+  coordinates: LonLat;
+}
+
+export interface GeoJsonLineString {
+  type: "LineString";
+  coordinates: LonLat[];
+}
+
+export type GeoJsonGeometry =
+  | GeoJsonPolygon
+  | GeoJsonPoint
+  | GeoJsonLineString;
+
+export interface GeoJsonFeature<
+  G extends GeoJsonGeometry = GeoJsonGeometry,
+  P = Record<string, unknown>,
+> {
+  type: "Feature";
+  geometry: G;
+  properties: P;
+}
+
+export interface GeoJsonFeatureCollection<
+  G extends GeoJsonGeometry = GeoJsonGeometry,
+  P = Record<string, unknown>,
+> {
+  type: "FeatureCollection";
+  features: GeoJsonFeature<G, P>[];
+}
+
+// 1. Siklus Status Agent Run
+export type RunStatus =
+  | "running"
+  | "waiting_gate_1"
+  | "rejected_uncertainty"
+  | "waiting_buyer"
+  | "waiting_gate_2"
+  | "completed"
+  | "cancelled";
+
+// 2. Geospatial & Reference Data (routes_geo.py)
+export interface PlotProperties {
   id: string;
+  code: string;
   name: string;
+  village: string;
+  district: string;
   commodity: string;
+  area_ha: number;
+  latest_ndvi: number;
+  latest_obs_date: string;
+  is_noisy_demo: boolean;
 }
 
-export interface Buyer {
+export type PlotFeature = GeoJsonFeature<GeoJsonPolygon, PlotProperties>;
+export type PlotFeatureCollection = GeoJsonFeatureCollection<
+  GeoJsonPolygon,
+  PlotProperties
+>;
+
+export type BuyerType = "warung" | "katering" | "restoran" | "pasar";
+
+export interface BuyerProperties {
   id: string;
+  osm_id: number;
   name: string;
-  category: string;
+  buyer_type: BuyerType;
+  city: string;
+  demand_kg_per_week: number;
+  max_price_per_kg: number;
+  contact_channel: string;
+  contact_value: string;
 }
 
-export interface MarketPrice {
+export type BuyerFeature = GeoJsonFeature<GeoJsonPoint, BuyerProperties>;
+export type BuyerFeatureCollection = GeoJsonFeatureCollection<
+  GeoJsonPoint,
+  BuyerProperties
+>;
+
+export interface GetBuyersParams {
+  radius_km?: number;
+  buyer_type?: BuyerType;
+}
+
+export interface MarketPriceRange {
+  min: number;
+  max: number;
+}
+
+export interface MarketPriceResponse {
   commodity: string;
-  pricePerKg: number;
-  recordedAt: string;
+  region: string;
+  reference_price_per_kg: number;
+  price_range: MarketPriceRange;
+  source: string;
+  recorded_at: string;
+  is_fallback_cache: boolean;
 }
 
-export interface TraceLogEntry {
-  step: string;
-  message: string;
-  timestamp: string;
-}
-
-export interface AgentRun {
-  runId: string;
+// 3. Agentic Workflow & Dual HITL (routes_agent.py)
+export interface CreateAgentRunRequest {
   goal: string;
-  status: string;
-  traceLogs: TraceLogEntry[];
+  plot_codes?: string[];
 }
 
-export interface ApprovalGate1Payload {
-  runId: string;
-  approved: boolean;
+export type TraceLogStatus = "ok" | "warning" | "error";
+
+export interface TraceLogItem {
+  step: string;
+  status: TraceLogStatus;
+  timestamp: string;
+  summary: string;
 }
 
-export interface ApprovalGate2Payload {
-  runId: string;
-  approved: boolean;
+export interface ForecastData {
+  plot_id: string;
+  plot_code: string;
+  plot_name: string;
+  commodity: string;
+  harvest_date: string;
+  harvest_window_days: number;
+  volume_kg: number;
+  volume_ci_low_kg: number;
+  volume_ci_high_kg: number;
+  uncertainty_score: number;
+  is_reliable: boolean;
 }
 
-export interface BuyerReplyPayload {
-  runId: string;
-  buyerId: string;
-  accepted: boolean;
+export interface AllocationItem {
+  buyer_id: string;
+  buyer_name: string;
+  buyer_type: BuyerType;
+  allocated_kg: number;
+  offer_price_per_kg: number;
+  distance_km: number;
+  est_logistics_cost: number;
+  est_net_margin: number;
+}
+
+export interface RouteProperties {
+  total_distance_km: number;
+  est_duration_min: number;
+  routing_source: string;
+}
+
+export type RouteGeoJson = GeoJsonFeatureCollection<
+  GeoJsonLineString,
+  RouteProperties
+>;
+
+export interface UncertaintyAlert {
+  reason: string;
+  action_required: string;
+  ticket_code: string;
+  checklist: string[];
+}
+
+export type BuyerReplyAction = "accept" | "counter" | "decline";
+
+export interface BuyerReplyItem {
+  buyer_id: string;
+  buyer_name?: string;
+  action: BuyerReplyAction;
+  agreed_kg: number;
+  agreed_price_per_kg: number;
+  buyer_note?: string;
+  replied_at?: string;
+}
+
+export interface FinalOrderItem {
+  buyer_id: string;
+  buyer_name: string;
+  agreed_kg: number;
+  agreed_price_per_kg: number;
+}
+
+export interface FinalOrder {
+  order_code: string;
+  locked_at: string;
+  total_volume_kg: number;
+  total_value_idr: number;
+  items: FinalOrderItem[];
+}
+
+export interface AgentRunResponse {
+  run_id: string;
+  thread_id: string;
+  status: RunStatus;
+  goal: string;
+  trace_logs: TraceLogItem[];
+  forecast: ForecastData | null;
+  allocations: AllocationItem[];
+  route_geojson: RouteGeoJson | null;
+  uncertainty_alert: UncertaintyAlert | null;
+  buyer_replies: BuyerReplyItem[];
+  final_order: FinalOrder | null;
+}
+
+export type Gate1Decision = "approve" | "reject";
+
+export interface EditedAllocation {
+  buyer_id: string;
+  allocated_kg: number;
+  offer_price_per_kg: number;
+}
+
+export interface ApproveGate1Request {
+  decision: Gate1Decision;
+  admin_note?: string;
+  edited_allocations?: EditedAllocation[];
+}
+
+export interface ApproveGate1Response {
+  run_id: string;
+  status: RunStatus;
+  offers_dispatched: number;
+  buyer_portal_url: string;
+  dispatched_at: string;
+}
+
+export type Gate2Decision = "confirm_order" | "cancel";
+
+export interface ApproveGate2Request {
+  decision: Gate2Decision;
+  admin_note?: string;
+}
+
+export interface ApproveGate2Response {
+  run_id: string;
+  status: RunStatus;
+  final_order: FinalOrder | null;
+}
+
+// 4. Incoming Buyer Webhook (routes_webhook.py)
+export interface BuyerWebhookRequest {
+  run_id: string;
+  buyer_id: string;
+  action: BuyerReplyAction;
+  agreed_kg: number;
+  agreed_price_per_kg: number;
+  buyer_note?: string;
+}
+
+export interface BuyerWebhookResponse {
+  run_id: string;
+  status: RunStatus;
+  message: string;
+}
+
+// 5. Format Error Standar
+export interface ApiErrorResponse {
+  error_code: string;
+  message: string;
+  detail?: Record<string, unknown>;
 }

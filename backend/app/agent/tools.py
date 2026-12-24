@@ -6,14 +6,18 @@ def fetch_ndvi_forecast(plot_id: str) -> dict:
     raise NotImplementedError("TODO: Implement fetch_ndvi_forecast tool.")
 
 
-def query_osm_buyers(commodity: str) -> list[dict]:
+def query_osm_buyers(commodity: str = "bawang_merah") -> list[dict]:
     """Placeholder tool untuk mencari kandidat pembeli dari data POI OSM/PostGIS."""
-    raise NotImplementedError("TODO: Implement query_osm_buyers tool.")
+    raise NotImplementedError(
+        f"TODO: Implement query_osm_buyers tool (commodity={commodity})."
+    )
 
 
-def fetch_market_prices(commodity: str) -> list[dict]:
+def fetch_market_prices(commodity: str = "bawang_merah") -> dict:
     """Placeholder tool untuk mengambil acuan harga pasar komoditas."""
-    raise NotImplementedError("TODO: Implement fetch_market_prices tool.")
+    raise NotImplementedError(
+        f"TODO: Implement fetch_market_prices tool (commodity={commodity})."
+    )
 
 
 def compute_delivery_route(origin: dict, destination: dict) -> dict:

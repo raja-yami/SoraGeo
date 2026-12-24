@@ -1,4 +1,4 @@
-"""Entrypoint FastAPI dan konfigurasi CORS untuk AgroMatch Agent."""
+"""Entrypoint FastAPI dan konfigurasi CORS untuk Sora (SoraGeo)."""
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
 
 app = FastAPI(
-    title="AgroMatch Agent API",
+    title="Sora (SoraGeo) API",
     version="0.1.0",
     description="Boilerplate API geospasial koperasi hortikultura berbasis agentic AI.",
 )

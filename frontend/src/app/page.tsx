@@ -2,7 +2,7 @@
 export default function DashboardPage() {
   return (
     <main>
-      <h1>AgroMatch Agent Dashboard</h1>
+      <h1>Sora (SoraGeo) Dashboard</h1>
       <p>TODO: Integrasikan MapView, AgentInput, TraceLogPanel, ApprovalGate1, dan ApprovalGate2.</p>
     </main>
   );

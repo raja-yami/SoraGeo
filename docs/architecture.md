@@ -1,28 +1,35 @@
 # Arsitektur Agentic & Dual HITL
 
-Dokumen ini merangkum alur kerja agentic AgroMatch Agent untuk kebutuhan proposal teknis Tech League 2026.
+Dokumen ini merangkum alur kerja agentic **Sora (SoraGeo)** untuk kebutuhan proposal teknis Tech League 2026.
 
-> **Status:** Diagram kerangka awal (placeholder).
+- **Wilayah Pilot:** Kabupaten Brebes (Klaster Wanasari & Bulakamba — Klampok, Sawojajar, Sidamulya; pusat `[108.995, -6.885]`)
+- **Komoditas Default:** `bawang_merah` (*Allium cepa* var. *ascalonicum*)
+
+> **Status:** Diagram kerangka awal (diselaraskan dengan `docs/api-contract.md`).
 
 ## Diagram Alur (LangGraph StateGraph + Dual HITL)
 
 ```mermaid
 flowchart TD
-    A["Input Tujuan (Operator Koperasi)"] --> B["Planner Node (Gemini Function Calling)"]
+    A["Input Tujuan (Operator Koperasi)\nPOST /api/agent/runs"] --> B["Planner Node (Gemini Function Calling)\nstatus: running"]
     B --> C["Tool Calls: NDVI, OSM Buyers, Market Prices"]
     C --> D["Quant: NDVI Curve Fitting & Prediction Interval"]
     D --> E{"Uncertainty Guardrail\n(Melebihi Threshold?)"}
-    E -- "Ya (Noisy / Tinggi)" --> F["Flag Risiko & Minta Verifikasi Ekstra"]
+    E -- "Ya (Noisy / Tinggi)" --> F["Blokir Penawaran & Buat Tiket field_verification\nstatus: rejected_uncertainty"]
     E -- "Tidak (Aman)" --> G["Optimizer Alokasi & Rute (OSRM + Fallback)"]
-    F --> H["Approval Gate 1 (HITL Interrupt #1)"]
-    G --> H
-    H --> I["Kirim Penawaran ke Portal Pembeli"]
-    I --> J["Webhook: Buyer Reply"]
-    J --> K["Approval Gate 2 (HITL Interrupt #2)"]
-    K --> L["Kunci Pesanan & Simpan Hasil"]
+    G --> H["Approval Gate 1 (HITL Interrupt #1)\nstatus: waiting_gate_1"]
+    H -- "reject" --> X["Dibatalkan\nstatus: cancelled"]
+    H -- "approve" --> I["Kirim Penawaran ke Portal Pembeli\nstatus: waiting_buyer"]
+    I --> J["Webhook: POST /api/webhooks/buyer-reply"]
+    J --> K["Approval Gate 2 (HITL Interrupt #2)\nstatus: waiting_gate_2"]
+    K -- "cancel" --> X
+    K -- "confirm_order" --> L["Kunci Pesanan & Terbitkan order_code\nstatus: completed"]
 ```
+
+## Siklus Status Agent Run
+`running` → (`rejected_uncertainty` | `waiting_gate_1`) → (`cancelled` | `waiting_buyer`) → `waiting_gate_2` → (`cancelled` | `completed`).
 
 ## Komponen Kunci
 - **State Persistence:** `PostgresSaver` menyimpan checkpoint graf sehingga eksekusi dapat dijeda dan dilanjutkan di dua interrupt gate.
-- **Uncertainty Guardrail:** Conditional edge mendeteksi petak dengan lebar *prediction interval* NDVI tinggi (mis. 2 petak noisy pada seed).
-- **Dual Human-in-the-Loop:** Operator memvalidasi estimasi & alokasi sebelum pengiriman penawaran (Gate 1), lalu mengunci pesanan akhir setelah respon pembeli (Gate 2).
+- **Uncertainty Guardrail:** Conditional edge mendeteksi petak dengan lebar *prediction interval* NDVI tinggi (mis. `BRB-BLK-11` noisy pada seed). Jika melewati ambang aman, agen otomatis memblokir penawaran, mengubah status menjadi `rejected_uncertainty`, dan menerbitkan tiket verifikasi lapangan (`action_required: "field_verification"`, kode `VER-...`) tanpa melanjutkan ke Approval Gate 1.
+- **Dual Human-in-the-Loop:** Operator memvalidasi/mengedit estimasi & alokasi sebelum pengiriman penawaran (Gate 1, `POST /api/agent/runs/{run_id}/approve-gate-1`), lalu mengunci pesanan akhir setelah respon pembeli masuk melalui `POST /api/webhooks/buyer-reply` (Gate 2, `POST /api/agent/runs/{run_id}/approve-gate-2`).

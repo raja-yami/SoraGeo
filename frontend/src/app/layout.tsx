@@ -1,10 +1,10 @@
-// Root layout Next.js App Router untuk dashboard AgroMatch Agent.
+// Root layout Next.js App Router untuk dashboard Sora (SoraGeo).
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "AgroMatch Agent",
+  title: "Sora (SoraGeo)",
   description: "Platform web geospasial koperasi hortikultura berbasis agentic AI.",
 };
 

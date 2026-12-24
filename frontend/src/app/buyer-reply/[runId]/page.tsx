@@ -10,7 +10,7 @@ export default async function BuyerReplyPage({ params }: BuyerReplyPageProps) {
     <main>
       <h1>Portal Respon Pembeli</h1>
       <p>Run ID: {runId}</p>
-      <p>TODO: Tambahkan form konfirmasi/negosiasi yang memanggil POST /webhooks/buyer-reply.</p>
+      <p>TODO: Tambahkan form konfirmasi/negosiasi yang memanggil POST /api/webhooks/buyer-reply.</p>
     </main>
   );
 }
