@@ -1,0 +1,4 @@
+/* Stylesheet global frontend Next.js + Tailwind CSS */
+@import "tailwindcss";
+
+/* TODO: Tambahkan token warna dan override style MapLibre GL di sini */

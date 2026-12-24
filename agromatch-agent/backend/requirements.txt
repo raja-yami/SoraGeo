@@ -1,0 +1,14 @@
+# Dependensi dasar backend AgroMatch Agent (FastAPI, LangGraph, Gemini, PostGIS, Quant)
+fastapi
+uvicorn[standard]
+pydantic-settings
+langgraph
+langgraph-checkpoint-postgres
+google-genai
+psycopg[binary,pool]
+sqlalchemy
+geoalchemy2
+numpy
+scipy
+httpx
+python-dotenv
