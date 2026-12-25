@@ -742,6 +742,98 @@ export const mockRunGate2: AgentRunResponse = {
   },
 };
 
+// Skenario C-Single: Demo utama 1 pembeli sintetis (1 balasan -> waiting_gate_2)
+export const mockRunGate2SingleBuyer: AgentRunResponse = {
+  run_id: "7e4c1a90-5d2b-4f8a-9c31-1a2b3c4d5e6f",
+  thread_id: "thread-7e4c1a90",
+  status: "waiting_gate_2",
+  goal: "Bawang merah kami di petak BRB-WNS-01 siap panen kapan dan tawarkan ke pembeli restoran prioritas di Brebes.",
+  trace_logs: [
+    mockRunGate1.trace_logs[0],
+    mockRunGate1.trace_logs[1],
+    {
+      step: "match_buyers_and_route",
+      status: "ok",
+      timestamp: "2026-12-24T20:10:03+07:00",
+      summary:
+        "Memilih 1 pembeli prioritas terdekat di Brebes (RM Sate Blengong & Katering Brebes) via OSRM.",
+    },
+    {
+      step: "dispatch_offers_gate_1",
+      status: "ok",
+      timestamp: "2026-12-24T20:12:15+07:00",
+      summary:
+        "Penawaran disetujui admin Gate 1 dan dikirim ke 1 pembeli (RM Sate Blengong Rp34.000/kg, 350 kg).",
+    },
+    {
+      step: "process_buyer_replies",
+      status: "ok",
+      timestamp: "2026-12-24T20:15:22+07:00",
+      summary:
+        "1 balasan pembeli diterima (350 kg, Rp11.900.000). Status berpindah ke waiting_gate_2.",
+    },
+  ],
+  forecast: mockRunGate1.forecast,
+  allocations: [
+    {
+      buyer_id: "22222222-2222-4222-8222-222222222201",
+      buyer_name: "RM Sate Blengong & Katering Brebes",
+      buyer_type: "restoran",
+      allocated_kg: 350,
+      offer_price_per_kg: 34000,
+      distance_km: 6.8,
+      est_logistics_cost: 115000,
+      est_net_margin: 11785000,
+    },
+  ],
+  route_geojson: {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [108.9923, -6.8833],
+            [109.0421, -6.8732],
+          ],
+        },
+        properties: {
+          total_distance_km: 6.8,
+          est_duration_min: 14,
+          routing_source: "osrm",
+        },
+      },
+    ],
+  },
+  uncertainty_alert: null,
+  buyer_replies: [
+    {
+      buyer_id: "22222222-2222-4222-8222-222222222201",
+      buyer_name: "RM Sate Blengong & Katering Brebes",
+      action: "accept",
+      agreed_kg: 350,
+      agreed_price_per_kg: 34000,
+      buyer_note: "Setuju, kirim sebelum jam 09.00 WIB.",
+      replied_at: "2026-12-24T20:15:20+07:00",
+    },
+  ],
+  final_order: {
+    order_code: "DRAFT-BRB-20261229-S01",
+    locked_at: "",
+    total_volume_kg: 350,
+    total_value_idr: 11900000,
+    items: [
+      {
+        buyer_id: "22222222-2222-4222-8222-222222222201",
+        buyer_name: "RM Sate Blengong & Katering Brebes",
+        agreed_kg: 350,
+        agreed_price_per_kg: 34000,
+      },
+    ],
+  },
+};
+
 export const mockApproveGate1Response: ApproveGate1Response = {
   run_id: "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
   status: "waiting_buyer",

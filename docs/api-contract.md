@@ -277,6 +277,10 @@ Mengambil *state* terbaru dari `agent_runs` (digunakan frontend untuk polling st
 
 **Response `200 OK`:** Struktur objek identik dengan response `POST /api/agent/runs` (dengan `buyer_replies` dan `final_order` terisi sesuai tahap).
 
+> **Catatan Transisi Gate 2 (Demo 1 Pembeli vs Multi-Buyer):**
+> - **Demo Utama (Disarankan 1 Pembeli Sintetis):** Saat 1 balasan pembeli masuk (`1 balasan -> waiting_gate_2`), status run langsung berpindah ke `waiting_gate_2` beserta draf `final_order`.
+> - **Multi-Buyer:** Gate 2 terbuka saat minimal 1 balasan masuk (atau mengikuti kebijakan `all_replied` yang disepakati backend). Frontend memetakan `buyer_replies` terhadap `allocations` secara dinamis untuk menampilkan status per pembeli (sudah membalas vs masih menunggu balasan).
+
 ---
 
 ### `POST /api/agent/runs/{run_id}/approve-gate-1`
@@ -384,6 +388,10 @@ Dipicu oleh halaman **Portal Respon Pembeli** (`/buyer-reply/[runId]`) atau *web
   "message": "Balasan pembeli diterima. Draf pesanan menunggu persetujuan Gate 2."
 }
 ```
+
+> **Catatan Kebijakan Transisi Gate 2:**
+> - **Alur Demo Utama:** Disarankan menggunakan 1 pembeli sintetis agar 1 balasan webhook langsung memicu transisi ke `waiting_gate_2` (`1 balasan -> waiting_gate_2`).
+> - **Alur Multi-Buyer:** Jika penawaran dikirim ke lebih dari 1 pembeli, Gate 2 terbuka saat minimal 1 balasan masuk (atau sesuai kebijakan `all_replied` yang disepakati backend; apabila masih menunggu kuorum `all_replied`, `status` dapat tetap `waiting_buyer` sementara balasan tercatat di `buyer_replies`) dengan UI menampilkan status per pembeli.
 
 ---
 
