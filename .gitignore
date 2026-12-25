@@ -17,6 +17,9 @@ node_modules/
 .next/
 out/
 dist/
+next-env.d.ts
+*.tsbuildinfo
+.vercel/
 
 # Logs & OS artifacts
 *.log
