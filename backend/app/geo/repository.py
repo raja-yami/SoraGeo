@@ -15,7 +15,7 @@ BuyerType = Literal["warung", "katering", "restoran", "pasar"]
 BUYER_TYPES: tuple[str, ...] = get_args(BuyerType)
 
 # Pusat klaster pilot Wanasari-Bulakamba, dipakai untuk filter radius_km.
-PILOT_CENTER = (108.995, -6.885)
+PILOT_CENTER = (109.0, -6.852)
 
 _PLOT_SELECT = """
     SELECT p.id::text AS id, p.plot_code AS code, p.name, p.village, p.district, p.commodity,
@@ -26,7 +26,7 @@ _PLOT_SELECT = """
     FROM plots p
     LEFT JOIN LATERAL (
         SELECT ndvi, obs_date FROM ndvi_timeseries
-        WHERE plot_id = p.id ORDER BY obs_date DESC LIMIT 1
+        WHERE plot_id = p.id ORDER BY (source = 'sentinel-2') DESC, obs_date DESC LIMIT 1
     ) n ON true
 """
 
@@ -48,16 +48,20 @@ class GeoRepository:
             rows = conn.execute("SELECT plot_code FROM plots WHERE plot_code = ANY(%s)", (codes,)).fetchall()
         return {row["plot_code"] for row in rows}
 
-    def ndvi_observations(self, code: str, source: str = "sentinel-2") -> list[NdviObservation]:
+    def ndvi_observations(self, code: str) -> list[NdviObservation]:
+        """Satu sumber per petak: Sentinel-2 bila sudah ada, selain itu deret simulasi dari seed."""
         with self._pool.connection() as conn:
             rows = conn.execute(
                 """
-                SELECT obs_date, ndvi::float8 AS ndvi, quality_flag FROM ndvi_timeseries
-                WHERE plot_code = %s AND source = %s ORDER BY obs_date
+                SELECT obs_date, ndvi::float8 AS ndvi, quality_flag, source FROM ndvi_timeseries
+                WHERE plot_code = %(code)s AND source = (
+                    SELECT source FROM ndvi_timeseries WHERE plot_code = %(code)s
+                    ORDER BY (source = 'sentinel-2') DESC, source LIMIT 1)
+                ORDER BY obs_date
                 """,
-                (code, source),
+                {"code": code},
             ).fetchall()
-        return [NdviObservation(r["obs_date"], r["ndvi"], r["quality_flag"]) for r in rows]
+        return [NdviObservation(r["obs_date"], r["ndvi"], r["quality_flag"], r["source"]) for r in rows]
 
     def buyer_rows(
         self, buyer_types: list[str] | None = None, radius_km: float | None = None

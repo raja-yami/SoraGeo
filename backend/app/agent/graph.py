@@ -66,12 +66,15 @@ class AgentNodes:
         if plot is None:
             raise LookupError(f"Petak {plan['plot_code']} tidak ditemukan.")
         observations = self._repo.ndvi_observations(plot["code"])
-        series = [{"obs_date": o.obs_date.isoformat(), "ndvi": o.ndvi, "quality_flag": o.quality_flag} for o in observations]
+        series = [
+            {"obs_date": o.obs_date.isoformat(), "ndvi": o.ndvi, "quality_flag": o.quality_flag, "source": o.source}
+            for o in observations
+        ]
         planner_note = _planner_note(plan)
         if series:
             status = "ok"
             summary = (
-                f"{planner_note} Mengambil {len(series)} observasi NDVI Sentinel-2 untuk petak {plot['code']} "
+                f"{planner_note} Mengambil {len(series)} observasi {_ndvi_label(series)} untuk petak {plot['code']} "
                 f"({plot['village']}). Tutupan awan {round(_cloud_fraction(series) * 100)}% observasi."
             )
         else:
@@ -129,7 +132,7 @@ class AgentNodes:
             reason = f"Observasi NDVI petak {plot['code']} tidak cukup untuk menghitung interval prediksi."
         else:
             cause = (
-                f"akibat derau awan pada citra Sentinel-2 ({round(cloud * 100)}% observasi berawan)."
+                f"akibat derau awan pada {_ndvi_label(state['ndvi_series'])} ({round(cloud * 100)}% observasi berawan)."
                 if cloud >= CLOUDY_CAUSE_FRACTION
                 else "akibat derau pada deret NDVI."
             )
@@ -356,6 +359,11 @@ def _planner_note(plan: dict[str, Any]) -> str:
     if plan["source"] == "gemini":
         return f"Planner Gemini memilih petak {plan['plot_code']} setelah {len(plan['tool_calls'])} pemanggilan tool."
     return f"Planner deterministik memilih petak {plan['plot_code']} ({plan['fallback_reason']})."
+
+
+def _ndvi_label(series: list[dict[str, Any]]) -> str:
+    """Deret dari seed dihitung dengan rumus, jadi tidak boleh disebut citra Sentinel-2."""
+    return "NDVI simulasi" if any(o.get("source") == "simulasi" for o in series) else "NDVI Sentinel-2"
 
 
 def _cloud_fraction(series: list[dict[str, Any]]) -> float:

@@ -1,6 +1,6 @@
 -- schema.sql
 -- Skema basis data PostgreSQL + PostGIS untuk platform Sora (SoraGeo).
--- Wilayah pilot: Kabupaten Brebes (Klaster Wanasari & Bulakamba - Klampok, Sawojajar, Sidamulya; pusat [108.995, -6.885]).
+-- Wilayah pilot: Kabupaten Brebes (Klaster Wanasari & Bulakamba - Klampok, Sawojajar, Luwungragi; pusat [109.0, -6.852]).
 -- Koordinat standar GeoJSON / MapLibre / PostGIS: [longitude, latitude] (WGS84 / EPSG:4326).
 -- Idempoten: aman dijalankan berulang kali di Supabase SQL Editor (tidak menghapus data).
 

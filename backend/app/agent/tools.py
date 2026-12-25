@@ -164,7 +164,7 @@ def tool_declarations() -> list[types.FunctionDeclaration]:
         types.FunctionDeclaration(
             name="fetch_ndvi_forecast",
             description=(
-                "Prediksi tanggal panen satu petak dari deret NDVI Sentinel-2, dihitung sistem. "
+                "Prediksi tanggal panen satu petak dari deret NDVI, dihitung sistem. "
                 "is_reliable false berarti interval ketidakpastian melebihi ambang 3 hari."
             ),
             parameters_json_schema={"type": "object", "properties": {"plot_code": plot_code}, "required": ["plot_code"]},

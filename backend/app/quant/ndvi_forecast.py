@@ -63,6 +63,8 @@ class NdviObservation:
     obs_date: date
     ndvi: float
     quality_flag: str = "good"
+    # Hanya untuk keterangan di log. Tidak memengaruhi perhitungan.
+    source: str = "sentinel-2"
 
 
 @dataclass(frozen=True)
