@@ -1,351 +1,223 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
-import { mockPlotsGeoJson } from "../lib/mockData";
+// Tujuan operasional koperasi dalam bahasa sehari-hari, plus petak yang dimaksud.
+import { type FormEvent, useMemo } from "react";
+import {
+  formatCommodity,
+  formatDate,
+  formatDecimal,
+  formatRupiah,
+} from "../lib/format";
+import {
+  NDVI_HARVEST_THRESHOLD,
+  PLOT_STATUS,
+  type PlotStatus,
+  plotStatus,
+} from "../lib/map-legend";
 import type {
-  CreateAgentRunRequest,
+  MarketPriceResponse,
   PlotFeatureCollection,
-  RunStatus,
+  PlotProperties,
 } from "../types/contract";
+import { primaryButton, textInput } from "./ui";
 
-export interface AgentInputProps {
-  plots?: PlotFeatureCollection;
-  selectedPlotCode?: string | null;
-  onSelectPlotCode?: (plotCode: string | null) => void;
-  onSubmitGoal?: (payload: CreateAgentRunRequest) => Promise<void> | void;
-  runStatus?: RunStatus | null;
-  isSubmitting?: boolean;
-  initialGoal?: string;
-  className?: string;
-}
+const GOAL_MAX_LENGTH = 500;
 
-interface PresetPrompt {
-  id: string;
-  label: string;
+interface AgentInputProps {
+  plots: PlotFeatureCollection;
+  price: MarketPriceResponse | null;
   goal: string;
-  plotCodes: string[];
+  onGoalChange: (goal: string) => void;
+  plotCode: string | null;
+  onPlotChange: (plotCode: string | null) => void;
+  busy: boolean;
+  onSubmit: () => void;
 }
 
-const PRESET_PROMPTS: PresetPrompt[] = [
-  {
-    id: "healthy-klampok",
-    label: "Panen & Margin Optimal (BRB-WNS-01)",
-    goal: "Bawang merah kami di klaster Wanasari-Bulakamba siap panen kapan dan jual ke siapa dengan margin terbaik?",
-    plotCodes: ["BRB-WNS-01"],
-  },
-  {
-    id: "noisy-sidamulya",
-    label: "Cek Petak Berawan / Guardrail (BRB-BLK-11)",
-    goal: "Cek kesiapan panen dan tawarkan bawang merah dari petak BRB-BLK-11.",
-    plotCodes: ["BRB-BLK-11"],
-  },
-];
-
-// Komponen input tujuan operasional koperasi dalam bahasa natural.
 export function AgentInput({
-  plots = mockPlotsGeoJson,
-  selectedPlotCode = null,
-  onSelectPlotCode,
-  onSubmitGoal,
-  runStatus = null,
-  isSubmitting = false,
-  initialGoal = "",
-  className = "",
-}: AgentInputProps = {}) {
-  const [goal, setGoal] = useState(initialGoal);
-  const [selectedPlotCodes, setSelectedPlotCodes] = useState<string[]>([]);
-  const [showPlotPicker, setShowPlotPicker] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [internalSubmitting, setInternalSubmitting] = useState(false);
+  plots,
+  price,
+  goal,
+  onGoalChange,
+  plotCode,
+  onPlotChange,
+  busy,
+  onSubmit,
+}: AgentInputProps) {
+  const villages = useMemo(() => groupByVillage(plots), [plots]);
+  const plot = plots.features.find(
+    ({ properties }) => properties.code === plotCode,
+  )?.properties;
 
-  const isRunning =
-    runStatus === "running" || isSubmitting || internalSubmitting;
-
-  function togglePlotCode(code: string): void {
-    if (isRunning) {
-      return;
-    }
-    setSelectedPlotCodes((prev) => {
-      const exists = prev.includes(code);
-      const next = exists
-        ? prev.filter((item) => item !== code)
-        : [...prev, code];
-      return next;
-    });
-    onSelectPlotCode?.(code);
-  }
-
-  function applyPreset(preset: PresetPrompt): void {
-    if (isRunning) {
-      return;
-    }
-    setGoal(preset.goal);
-    setSelectedPlotCodes(preset.plotCodes);
-    setValidationError(null);
-    if (preset.plotCodes[0]) {
-      onSelectPlotCode?.(preset.plotCodes[0]);
-    }
-  }
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (isRunning) {
-      return;
-    }
-
-    const trimmedGoal = goal.trim();
-    if (trimmedGoal.length === 0) {
-      setValidationError(
-        "Masukkan tujuan operasional koperasi terlebih dahulu sebelum menjalankan agen.",
-      );
-      return;
-    }
-
-    setValidationError(null);
-    const payload: CreateAgentRunRequest = {
-      goal: trimmedGoal,
-      ...(selectedPlotCodes.length > 0
-        ? { plot_codes: selectedPlotCodes }
-        : {}),
-    };
-
-    if (!onSubmitGoal) {
-      return;
-    }
-
-    setInternalSubmitting(true);
-    try {
-      await onSubmitGoal(payload);
-    } finally {
-      setInternalSubmitting(false);
-    }
+    if (goal.trim()) onSubmit();
   }
-
-  const canSyncMapPlot =
-    Boolean(selectedPlotCode) &&
-    !selectedPlotCodes.includes(selectedPlotCode ?? "");
 
   return (
-    <section
-      aria-label="Input tujuan agen"
-      className={`rounded-xl border border-slate-200 bg-white p-4 text-slate-800 shadow-sm sm:p-5 ${className}`.trim()}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Instruksi Agen Koperasi
-          </h2>
-          <p className="mt-0.5 text-xs text-slate-600">
-            Rumuskan target panen dan distribusi bawang merah klaster Wanasari &
-            Bulakamba dalam bahasa natural.
-          </p>
-        </div>
-        {isRunning && (
+    <form onSubmit={submit}>
+      <h2 className="text-2xl font-semibold text-balance">
+        Cari pembeli sebelum panen
+      </h2>
+      <p className="mt-2 text-slate-700">
+        Pilih petak di peta atau dari daftar. Agen memperkirakan tanggal panen
+        dan memilih pembeli. Penawaran baru dikirim setelah kamu setujui.
+      </p>
+
+      <label htmlFor="plot" className="mt-6 block font-medium">
+        Petak
+      </label>
+      <select
+        id="plot"
+        value={plotCode ?? ""}
+        onChange={(event) => onPlotChange(event.target.value || null)}
+        className={`${textInput} mt-1.5 min-h-11`}
+      >
+        <option value="">Biar agen yang memilih</option>
+        {villages.map(([village, items]) => (
+          <optgroup key={village} label={`Desa ${village}`}>
+            {items.map((item) => (
+              <option key={item.code} value={item.code}>
+                {item.code}, {item.name}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+      {plot ? <PlotSummary plot={plot} /> : <PlotCounts plots={plots} />}
+
+      <label htmlFor="goal" className="mt-5 block font-medium">
+        Tujuan
+      </label>
+      <textarea
+        id="goal"
+        rows={3}
+        required
+        maxLength={GOAL_MAX_LENGTH}
+        value={goal}
+        onChange={(event) => onGoalChange(event.target.value)}
+        className={`${textInput} mt-1.5`}
+      />
+
+      <button
+        type="submit"
+        disabled={busy || !goal.trim()}
+        className={`${primaryButton} mt-5 w-full`}
+      >
+        Jalankan agen
+      </button>
+
+      {price && <PriceReference price={price} />}
+    </form>
+  );
+}
+
+function PlotCounts({ plots }: { plots: PlotFeatureCollection }) {
+  if (plots.features.length === 0) return null;
+  return (
+    <ul className="mt-3 space-y-1.5 text-sm">
+      {(Object.keys(PLOT_STATUS) as PlotStatus[]).map((status) => (
+        <li key={status} className="flex items-center gap-2.5">
           <span
-            role="status"
-            aria-live="polite"
-            className="inline-flex items-center gap-1.5 rounded-md border border-blue-300 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-800"
-          >
-            <span
-              aria-hidden="true"
-              className="inline-block h-2 w-2 animate-pulse rounded-full bg-blue-600"
-            />
-            Agen Berjalan
-          </span>
-        )}
-      </div>
-
-      <form onSubmit={(event) => void handleSubmit(event)} className="mt-3.5 space-y-3">
-        <div>
-          <label
-            htmlFor="agent-goal-textarea"
-            className="block text-xs font-semibold text-slate-800"
-          >
-            Tujuan Operasional (Goal)
-          </label>
-          <textarea
-            id="agent-goal-textarea"
-            rows={3}
-            value={goal}
-            onChange={(event) => {
-              setGoal(event.target.value);
-              if (validationError) {
-                setValidationError(null);
-              }
-            }}
-            disabled={isRunning}
-            placeholder="Contoh: Bawang merah kami di klaster Wanasari-Bulakamba siap panen kapan dan jual ke siapa dengan margin terbaik?"
-            className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
+            aria-hidden="true"
+            className="size-3 rounded-xs"
+            style={{ backgroundColor: PLOT_STATUS[status].fill }}
           />
-        </div>
+          {
+            plots.features.filter(
+              ({ properties }) => plotStatus(properties) === status,
+            ).length
+          }{" "}
+          petak {PLOT_STATUS[status].label.toLowerCase()}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
-        {/* Contoh cepat skenario Brebes */}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] font-medium text-slate-500">
-            Contoh cepat:
-          </span>
-          {PRESET_PROMPTS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              disabled={isRunning}
-              onClick={() => applyPreset(preset)}
-              className="min-h-8 cursor-pointer rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
+function PlotSummary({ plot }: { plot: PlotProperties }) {
+  const status = PLOT_STATUS[plotStatus(plot)];
+  return (
+    <div className="mt-3 rounded-md bg-slate-100 p-3.5 text-sm">
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="font-semibold" style={{ color: status.line }}>
+          {status.label}
+        </p>
+        <p className="tabular-nums">
+          NDVI {formatDecimal(plot.latest_ndvi, 2)}
+        </p>
+      </div>
+      <div aria-hidden="true" className="relative mt-2 h-2 rounded-full bg-slate-300">
+        <div
+          className="h-full rounded-full"
+          style={{
+            width: `${plot.latest_ndvi * 100}%`,
+            backgroundColor: status.fill,
+          }}
+        />
+        <div
+          className="absolute -inset-y-1 w-0.5 bg-slate-900"
+          style={{ left: `${NDVI_HARVEST_THRESHOLD * 100}%` }}
+        />
+      </div>
+      <p className="mt-2 text-slate-700">
+        {plot.is_noisy_demo
+          ? "Citranya banyak tertutup awan, jadi penawarannya bisa ditahan."
+          : `Garis tegak adalah batas mendekati panen, NDVI ${formatDecimal(NDVI_HARVEST_THRESHOLD, 2)}.`}{" "}
+        Luas {formatDecimal(plot.area_ha, 2)} ha, citra{" "}
+        {formatDate(plot.latest_obs_date)}.
+      </p>
+    </div>
+  );
+}
 
-        {/* Pemilih cepat petak lahan (opsional) */}
-        <div className="rounded-lg border border-slate-200 bg-slate-50/80 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs">
-              <span className="font-semibold text-slate-800">
-                Filter Petak Lahan (opsional)
-              </span>
-              <span className="ml-1.5 text-slate-600">
-                {selectedPlotCodes.length === 0
-                  ? "Otomatis (agen memilih petak paling siap panen)"
-                  : `${selectedPlotCodes.length} petak dipilih: ${selectedPlotCodes.join(", ")}`}
-              </span>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {canSyncMapPlot && selectedPlotCode && (
-                <button
-                  type="button"
-                  disabled={isRunning}
-                  onClick={() => togglePlotCode(selectedPlotCode)}
-                  className="min-h-8 cursor-pointer rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 transition-colors hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  + Tambah petak peta ({selectedPlotCode})
-                </button>
-              )}
-
-              {selectedPlotCodes.length > 0 && (
-                <button
-                  type="button"
-                  disabled={isRunning}
-                  onClick={() => setSelectedPlotCodes([])}
-                  className="min-h-8 cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-600 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Reset Otomatis
-                </button>
-              )}
-
-              <button
-                type="button"
-                aria-expanded={showPlotPicker}
-                onClick={() => setShowPlotPicker((prev) => !prev)}
-                className="min-h-8 cursor-pointer rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slate-600"
-              >
-                {showPlotPicker
-                  ? "Tutup Daftar Petak"
-                  : `Pilih Petak (${plots.features.length})`}
-              </button>
-            </div>
-          </div>
-
-          {showPlotPicker && (
-            <div
-              role="group"
-              aria-label="Daftar petak pilot Brebes"
-              className="mt-3 grid max-h-56 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2"
-            >
-              {plots.features.map((feature) => {
-                const plot = feature.properties;
-                const isChecked = selectedPlotCodes.includes(plot.code);
-                const isMapFocused = selectedPlotCode === plot.code;
-
-                return (
-                  <button
-                    key={plot.code}
-                    type="button"
-                    aria-pressed={isChecked}
-                    disabled={isRunning}
-                    onClick={() => togglePlotCode(plot.code)}
-                    className={`flex min-h-11 cursor-pointer items-start justify-between gap-2 rounded-lg border p-2.5 text-left text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 ${
-                      isChecked
-                        ? "border-emerald-600 bg-emerald-50/90 text-slate-900"
-                        : isMapFocused
-                          ? "border-slate-400 bg-white text-slate-900"
-                          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5 font-semibold text-slate-900">
-                        <span>{plot.code}</span>
-                        {isChecked && (
-                          <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                            Dipilih
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-0.5 text-[11px] text-slate-600">
-                        {plot.name} · {plot.village}
-                      </p>
-                    </div>
-
-                    <div className="shrink-0 text-right">
-                      <span
-                        className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                          plot.is_noisy_demo
-                            ? "bg-rose-100 text-rose-800"
-                            : plot.latest_ndvi < 0.68
-                              ? "bg-amber-100 text-amber-900"
-                              : "bg-emerald-100 text-emerald-800"
-                        }`}
-                      >
-                        {plot.is_noisy_demo
-                          ? "Noisy"
-                          : `NDVI ${plot.latest_ndvi.toFixed(2)}`}
-                      </span>
-                      <p className="mt-0.5 text-[10px] text-slate-500">
-                        {plot.area_ha.toFixed(2)} ha
-                      </p>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {validationError && (
-          <div
-            role="alert"
-            className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-900"
-          >
-            {validationError}
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <p className="text-[11px] text-slate-500">
-            Komoditas aktif: <strong className="text-slate-700">Bawang Merah</strong>{" "}
-            (Brebes: Wanasari & Bulakamba)
-          </p>
-
-          <button
-            type="submit"
-            disabled={isRunning}
-            className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-800 active:bg-emerald-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600"
-          >
-            {isRunning ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-slate-500 border-t-transparent"
-                />
-                <span>Menjalankan Analisis Agen...</span>
-              </>
-            ) : (
-              <span>Jalankan Analisis Agen</span>
-            )}
-          </button>
-        </div>
-      </form>
+function PriceReference({ price }: { price: MarketPriceResponse }) {
+  const { min, max } = price.price_range;
+  const position = ((price.reference_price_per_kg - min) / (max - min)) * 100;
+  return (
+    <section
+      aria-label={`Harga acuan ${formatCommodity(price.commodity)}`}
+      className="mt-8 border-t border-slate-300 pt-5 text-sm"
+    >
+      <div className="flex items-baseline justify-between gap-4">
+        <h3 className="text-base font-semibold">
+          Harga acuan {formatCommodity(price.commodity)}
+        </h3>
+        <p className="shrink-0 text-base font-semibold tabular-nums">
+          {formatRupiah(price.reference_price_per_kg)}
+        </p>
+      </div>
+      <div aria-hidden="true" className="relative mt-3 h-2 rounded-full bg-bawang-100">
+        <span
+          className="absolute top-1/2 size-4 -translate-1/2 rounded-full border-2 border-white bg-bawang-700 shadow-sm"
+          style={{ left: `${position}%` }}
+        />
+      </div>
+      <div className="mt-2 flex justify-between tabular-nums">
+        <span>
+          <span className="sr-only">Terendah </span>
+          {formatRupiah(min)}
+        </span>
+        <span>
+          <span className="sr-only">Tertinggi </span>
+          {formatRupiah(max)}
+        </span>
+      </div>
+      <p className="mt-2 text-slate-700">
+        Per kg, dicatat {formatDate(price.recorded_at)}. Sumber {price.source}.
+      </p>
     </section>
   );
+}
+
+function groupByVillage(
+  plots: PlotFeatureCollection,
+): [string, PlotProperties[]][] {
+  const groups = new Map<string, PlotProperties[]>();
+  for (const { properties } of plots.features) {
+    const items = groups.get(properties.village) ?? [];
+    items.push(properties);
+    groups.set(properties.village, items);
+  }
+  return [...groups];
 }

@@ -9,13 +9,15 @@ import type {
   Popup,
   StyleSpecification,
 } from "maplibre-gl";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { formatDate, formatDecimal, formatKg, formatRupiah } from "../lib/format";
 import {
-  DEFAULT_MAP_CENTER,
-  DEFAULT_MAP_ZOOM,
-  mockBuyersGeoJson,
-  mockPlotsGeoJson,
-} from "../lib/mockData";
+  BUYER_TYPE,
+  NDVI_HARVEST_THRESHOLD,
+  PLOT_STATUS,
+  type PlotStatus,
+  plotStatus,
+} from "../lib/map-legend";
 import type {
   BuyerFeatureCollection,
   BuyerProperties,
@@ -40,12 +42,30 @@ const LAYER_ROUTE_LINE = "sora-route-line";
 const LAYER_BUYERS_HIGHLIGHT = "sora-buyers-highlighted";
 const LAYER_BUYERS_CIRCLE = "sora-buyers-circle";
 
-const NDVI_HARVEST_THRESHOLD = 0.68;
+const DEFAULT_CENTER: LonLat = [109.0, -6.852];
+const DEFAULT_ZOOM = 12;
+
+// Di bawah zoom ini petak satu hektare hanya beberapa piksel, jadi penanda desa yang tampil.
+const PLOT_ZOOM = 13.5;
+
+const EMPTY_PLOTS: PlotFeatureCollection = {
+  type: "FeatureCollection",
+  features: [],
+};
+
+const EMPTY_BUYERS: BuyerFeatureCollection = {
+  type: "FeatureCollection",
+  features: [],
+};
 
 const EMPTY_ROUTE: RouteGeoJson = {
   type: "FeatureCollection",
   features: [],
 };
+
+// Peta dasar abu-abu supaya warna petak, pembeli, dan rute yang menonjol.
+const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
+const BASEMAP_TIMEOUT_MS = 5000;
 
 const OSM_FALLBACK_STYLE: StyleSpecification = {
   version: 8,
@@ -54,7 +74,8 @@ const OSM_FALLBACK_STYLE: StyleSpecification = {
       type: "raster",
       tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
       tileSize: 256,
-      attribution: "&copy; OpenStreetMap contributors",
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
     },
   },
   layers: [
@@ -66,20 +87,6 @@ const OSM_FALLBACK_STYLE: StyleSpecification = {
       maxzoom: 19,
     },
   ],
-};
-
-const BUYER_TYPE_LABELS: Record<BuyerType, string> = {
-  restoran: "Restoran",
-  katering: "Katering",
-  warung: "Warung",
-  pasar: "Pasar",
-};
-
-const BUYER_TYPE_COLORS: Record<BuyerType, string> = {
-  restoran: "#2563eb",
-  katering: "#7c3aed",
-  warung: "#0d9488",
-  pasar: "#ea580c",
 };
 
 export interface MapViewProps {
@@ -95,31 +102,78 @@ export interface MapViewProps {
   className?: string;
 }
 
-function getPolygonCenter(feature: PlotFeature): LonLat | null {
-  const ring = feature.geometry.coordinates[0];
-  if (!ring || ring.length === 0) {
-    return null;
+async function loadBasemap(): Promise<string | StyleSpecification> {
+  const url = process.env.NEXT_PUBLIC_MAP_STYLE_URL?.trim() || BASEMAP_STYLE_URL;
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(BASEMAP_TIMEOUT_MS),
+    });
+    if (response.ok) return url;
+  } catch {
+    // Layanan peta dasar tidak terjangkau: pakai ubin OpenStreetMap di bawah.
   }
+  return OSM_FALLBACK_STYLE;
+}
 
-  const points =
-    ring.length > 1 &&
-    ring[0][0] === ring[ring.length - 1][0] &&
-    ring[0][1] === ring[ring.length - 1][1]
-      ? ring.slice(0, -1)
-      : ring;
+function centerOf(points: LonLat[]): LonLat {
+  const lngs = points.map(([lng]) => lng);
+  const lats = points.map(([, lat]) => lat);
+  return [
+    (Math.min(...lngs) + Math.max(...lngs)) / 2,
+    (Math.min(...lats) + Math.max(...lats)) / 2,
+  ];
+}
 
-  if (points.length === 0) {
-    return null;
+function fitTo(map: MapLibreMap, points: LonLat[]): void {
+  const lngs = points.map(([lng]) => lng);
+  const lats = points.map(([, lat]) => lat);
+  // Sisakan ruang untuk legenda yang terbuka di peta lebar.
+  const bottom = map.getContainer().clientWidth >= 640 ? 170 : 64;
+  map.fitBounds(
+    [
+      [Math.min(...lngs), Math.min(...lats)],
+      [Math.max(...lngs), Math.max(...lats)],
+    ],
+    { padding: { top: 64, left: 64, right: 64, bottom }, maxZoom: 16, duration: 600 },
+  );
+}
+
+function groupByVillage(plots: PlotFeatureCollection): [string, PlotFeature[]][] {
+  const groups = new Map<string, PlotFeature[]>();
+  for (const feature of plots.features) {
+    const items = groups.get(feature.properties.village) ?? [];
+    items.push(feature);
+    groups.set(feature.properties.village, items);
   }
+  return [...groups];
+}
 
-  let sumLng = 0;
-  let sumLat = 0;
-  for (const [lng, lat] of points) {
-    sumLng += lng;
-    sumLat += lat;
+function buildVillageMarker(
+  village: string,
+  features: PlotFeature[],
+  onClick: () => void,
+): HTMLElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className =
+    "village-marker flex min-h-9 cursor-pointer items-center gap-2 rounded-md bg-white px-2.5 py-1.5 font-sans text-sm font-semibold text-slate-900 shadow-md ring-1 ring-slate-900/15 hover:bg-slate-100";
+  button.setAttribute(
+    "aria-label",
+    `Perbesar ${features.length} petak di ${village}`,
+  );
+
+  // Satu kotak kecil per petak, warnanya sama dengan poligonnya.
+  const swatches = document.createElement("span");
+  swatches.className = "grid grid-cols-2 gap-0.5";
+  for (const { properties } of features) {
+    const swatch = document.createElement("span");
+    swatch.className = "size-1.5 rounded-[1px]";
+    swatch.style.backgroundColor = PLOT_STATUS[plotStatus(properties)].fill;
+    swatches.append(swatch);
   }
-
-  return [sumLng / points.length, sumLat / points.length];
+  button.append(swatches, village);
+  button.addEventListener("click", onClick);
+  return button;
 }
 
 function buildSelectedPlotFilter(
@@ -137,43 +191,31 @@ function buildHighlightedBuyerFilter(
   return ["in", ["get", "id"], ["literal", highlightedBuyerIds]];
 }
 
-function formatRupiah(amount: number): string {
-  return `Rp${amount.toLocaleString("id-ID")}`;
-}
-
 function buildPlotPopupContent(plot: PlotProperties): HTMLElement {
   const container = document.createElement("div");
-  container.className = "space-y-1 text-xs text-slate-800";
+  container.className = "space-y-1 text-sm text-slate-800";
 
   const title = document.createElement("div");
   title.className = "font-semibold text-slate-900";
-  title.textContent = `${plot.code} — ${plot.name}`;
+  title.textContent = `${plot.code}, ${plot.name}`;
 
   const location = document.createElement("div");
   location.className = "text-slate-600";
   location.textContent = `Desa ${plot.village}, Kec. ${plot.district}`;
 
-  const statusText = plot.is_noisy_demo
-    ? "Noisy / Guardrail Aktif"
-    : plot.latest_ndvi < NDVI_HARVEST_THRESHOLD
-      ? "Mendekati Panen"
-      : "NDVI Sehat";
-
+  const { label, line } = PLOT_STATUS[plotStatus(plot)];
   const statusBadge = document.createElement("div");
-  statusBadge.className = plot.is_noisy_demo
-    ? "inline-block rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-700"
-    : plot.latest_ndvi < NDVI_HARVEST_THRESHOLD
-      ? "inline-block rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800"
-      : "inline-block rounded bg-emerald-100 px-1.5 py-0.5 font-medium text-emerald-800";
-  statusBadge.textContent = statusText;
+  statusBadge.className = "font-medium";
+  statusBadge.style.color = line;
+  statusBadge.textContent = label;
 
   const metrics = document.createElement("div");
   metrics.className = "pt-0.5 text-slate-700";
-  metrics.textContent = `NDVI: ${plot.latest_ndvi.toFixed(3)} · Luas: ${plot.area_ha.toFixed(2)} ha`;
+  metrics.textContent = `NDVI ${formatDecimal(plot.latest_ndvi, 2)}, luas ${formatDecimal(plot.area_ha, 2)} ha`;
 
   const observed = document.createElement("div");
-  observed.className = "text-[11px] text-slate-500";
-  observed.textContent = `Observasi terakhir: ${plot.latest_obs_date}`;
+  observed.className = "text-slate-600";
+  observed.textContent = `Citra terakhir ${formatDate(plot.latest_obs_date)}`;
 
   container.append(title, location, statusBadge, metrics, observed);
   return container;
@@ -181,7 +223,7 @@ function buildPlotPopupContent(plot: PlotProperties): HTMLElement {
 
 function buildBuyerPopupContent(buyer: BuyerProperties): HTMLElement {
   const container = document.createElement("div");
-  container.className = "space-y-1 text-xs text-slate-800";
+  container.className = "space-y-1 text-sm text-slate-800";
 
   const title = document.createElement("div");
   title.className = "font-semibold text-slate-900";
@@ -189,15 +231,15 @@ function buildBuyerPopupContent(buyer: BuyerProperties): HTMLElement {
 
   const category = document.createElement("div");
   category.className = "text-slate-600";
-  category.textContent = `${BUYER_TYPE_LABELS[buyer.buyer_type]} · ${buyer.city}`;
+  category.textContent = `${BUYER_TYPE[buyer.buyer_type].label} di ${buyer.city}`;
 
   const demand = document.createElement("div");
   demand.className = "text-slate-700";
-  demand.textContent = `Kebutuhan: ${buyer.demand_kg_per_week.toLocaleString("id-ID")} kg/minggu`;
+  demand.textContent = `Butuh ${formatKg(buyer.demand_kg_per_week)} per minggu`;
 
   const price = document.createElement("div");
   price.className = "font-medium text-slate-800";
-  price.textContent = `Harga maks: ${formatRupiah(buyer.max_price_per_kg)}/kg`;
+  price.textContent = `Harga tertinggi ${formatRupiah(buyer.max_price_per_kg)} per kg`;
 
   container.append(title, category, demand, price);
   return container;
@@ -232,21 +274,27 @@ function readBuyerFromEvent(
 }
 
 export function MapView({
-  plots = mockPlotsGeoJson,
-  buyers = mockBuyersGeoJson,
+  plots = EMPTY_PLOTS,
+  buyers = EMPTY_BUYERS,
   routeGeoJson = null,
   selectedPlotCode = null,
   highlightedBuyerIds = [],
   onSelectPlot,
   onHoverBuyer,
-  center = DEFAULT_MAP_CENTER,
-  zoom = DEFAULT_MAP_ZOOM,
-  className = "",
+  center = DEFAULT_CENTER,
+  zoom = DEFAULT_ZOOM,
+  className = "h-[520px]",
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const popupRef = useRef<Popup | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [legendOpen, setLegendOpen] = useState(false);
+
+  // Legenda terbuka hanya kalau petanya cukup lebar untuk menampungnya.
+  useEffect(() => {
+    setLegendOpen(window.matchMedia("(min-width: 64rem)").matches);
+  }, []);
 
   // Refs untuk mencegah listener MapLibre stale tanpa recreate instance peta
   const plotsRef = useRef<PlotFeatureCollection>(plots);
@@ -267,14 +315,6 @@ export function MapView({
   highlightedBuyerIdsRef.current = highlightedBuyerIds;
   routeRef.current = routeGeoJson ?? EMPTY_ROUTE;
 
-  const routeSummary = useMemo(() => {
-    const firstFeature = routeGeoJson?.features[0];
-    if (!firstFeature) {
-      return null;
-    }
-    return firstFeature.properties;
-  }, [routeGeoJson]);
-
   const highlightedKey = highlightedBuyerIds.join("|");
 
   // Inisialisasi MapLibre GL secara dinamis hanya di browser (aman dari SSR Next.js)
@@ -289,14 +329,13 @@ export function MapView({
     let activePopup: Popup | null = null;
 
     async function initMap(): Promise<void> {
-      const maplibreModule = await import("maplibre-gl");
+      const [maplibreModule, mapStyle] = await Promise.all([
+        import("maplibre-gl"),
+        loadBasemap(),
+      ]);
       if (isCancelled || !containerRef.current) {
         return;
       }
-
-      const styleUrl = process.env.NEXT_PUBLIC_MAP_STYLE_URL;
-      const mapStyle: string | StyleSpecification =
-        styleUrl && styleUrl.trim().length > 0 ? styleUrl : OSM_FALLBACK_STYLE;
 
       const map = new maplibreModule.Map({
         container: containerRef.current,
@@ -349,10 +388,10 @@ export function MapView({
             "fill-color": [
               "case",
               ["boolean", ["get", "is_noisy_demo"], false],
-              "#dc2626",
+              PLOT_STATUS.cloudy.fill,
               ["<", ["get", "latest_ndvi"], NDVI_HARVEST_THRESHOLD],
-              "#f59e0b",
-              "#16a34a",
+              PLOT_STATUS.near_harvest.fill,
+              PLOT_STATUS.growing.fill,
             ],
             "fill-opacity": [
               "case",
@@ -372,8 +411,8 @@ export function MapView({
             "line-color": [
               "case",
               ["<", ["get", "latest_ndvi"], NDVI_HARVEST_THRESHOLD],
-              "#d97706",
-              "#15803d",
+              PLOT_STATUS.near_harvest.line,
+              PLOT_STATUS.growing.line,
             ],
             "line-width": 1.8,
           },
@@ -385,7 +424,7 @@ export function MapView({
           source: SOURCE_PLOTS,
           filter: ["boolean", ["get", "is_noisy_demo"], false],
           paint: {
-            "line-color": "#b91c1c",
+            "line-color": PLOT_STATUS.cloudy.line,
             "line-width": 2.5,
             "line-dasharray": [4, 3],
           },
@@ -427,8 +466,8 @@ export function MapView({
             "line-join": "round",
           },
           paint: {
-            "line-color": "#2563eb",
-            "line-width": 3.2,
+            "line-color": "#841b52",
+            "line-width": 4,
           },
         });
 
@@ -440,9 +479,9 @@ export function MapView({
           filter: buildHighlightedBuyerFilter(highlightedBuyerIdsRef.current),
           paint: {
             "circle-radius": 13,
-            "circle-color": "#38bdf8",
-            "circle-opacity": 0.35,
-            "circle-stroke-color": "#0284c7",
+            "circle-color": "#841b52",
+            "circle-opacity": 0.15,
+            "circle-stroke-color": "#841b52",
             "circle-stroke-width": 2.5,
           },
         });
@@ -458,13 +497,13 @@ export function MapView({
               "match",
               ["get", "buyer_type"],
               "restoran",
-              BUYER_TYPE_COLORS.restoran,
+              BUYER_TYPE.restoran.color,
               "katering",
-              BUYER_TYPE_COLORS.katering,
+              BUYER_TYPE.katering.color,
               "warung",
-              BUYER_TYPE_COLORS.warung,
+              BUYER_TYPE.warung.color,
               "pasar",
-              BUYER_TYPE_COLORS.pasar,
+              BUYER_TYPE.pasar.color,
               "#475569",
             ],
             "circle-stroke-color": "#ffffff",
@@ -522,6 +561,14 @@ export function MapView({
           popup.remove();
         });
 
+        // Penanda desa disembunyikan lewat CSS begitu petaknya cukup besar untuk diklik.
+        const updateScale = () => {
+          map.getContainer().dataset.scale =
+            map.getZoom() < PLOT_ZOOM ? "village" : "plot";
+        };
+        map.on("zoom", updateScale);
+        updateScale();
+
         setIsLoaded(true);
       });
     }
@@ -546,7 +593,48 @@ export function MapView({
     }
     const source = map.getSource(SOURCE_PLOTS) as GeoJSONSource | undefined;
     source?.setData(plots);
+    // Kalau rute sudah tampil, kamera tetap di rute walau data petak baru selesai dimuat.
+    if (plots.features.length === 0 || routeRef.current.features.length > 0) return;
+    fitTo(
+      map,
+      plots.features.flatMap((feature) => feature.geometry.coordinates[0]),
+    );
   }, [plots, isLoaded]);
+
+  // Penanda desa. Saat rute tampil, hanya desa asal kiriman yang ditandai.
+  const originVillage = routeGeoJson
+    ? plots.features.find(({ properties }) => properties.code === selectedPlotCode)
+        ?.properties.village
+    : undefined;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !isLoaded) {
+      return;
+    }
+    let removed = false;
+    let markers: { remove: () => void }[] = [];
+    void import("maplibre-gl").then(({ Marker }) => {
+      if (removed) return;
+      const villages = groupByVillage(plots).filter(
+        ([village]) => !originVillage || village === originVillage,
+      );
+      markers = villages.map(([village, features]) => {
+        const points = features.flatMap(
+          (feature) => feature.geometry.coordinates[0],
+        );
+        const element = buildVillageMarker(village, features, () =>
+          fitTo(map, points),
+        );
+        return new Marker({ element, anchor: "bottom" })
+          .setLngLat(centerOf(points))
+          .addTo(map);
+      });
+    });
+    return () => {
+      removed = true;
+      markers.forEach((marker) => marker.remove());
+    };
+  }, [plots, originVillage, isLoaded]);
 
   // Sinkronkan sumber data titik pembeli
   useEffect(() => {
@@ -566,6 +654,12 @@ export function MapView({
     }
     const source = map.getSource(SOURCE_ROUTE) as GeoJSONSource | undefined;
     source?.setData(routeGeoJson ?? EMPTY_ROUTE);
+    // Di layar sentuh popup petak tetap terbuka setelah diketuk dan menutupi rute.
+    popupRef.current?.remove();
+    const points =
+      routeGeoJson?.features.flatMap((feature) => feature.geometry.coordinates) ??
+      [];
+    if (points.length > 0) fitTo(map, points);
   }, [routeGeoJson, isLoaded]);
 
   // Sinkronkan highlight & fokus kamera saat selectedPlotCode berubah
@@ -580,15 +674,17 @@ export function MapView({
         buildSelectedPlotFilter(selectedPlotCode),
       );
     }
-    if (selectedPlotCode) {
+    // Kalau rute sudah ada, kamera mengikuti rute.
+    if (selectedPlotCode && routeRef.current.features.length === 0) {
       const targetPlot = plots.features.find(
         (feature) => feature.properties.code === selectedPlotCode,
       );
       if (targetPlot) {
-        const plotCenter = getPolygonCenter(targetPlot);
-        if (plotCenter) {
-          map.easeTo({ center: plotCenter, duration: 500 });
-        }
+        map.easeTo({
+          center: centerOf(targetPlot.geometry.coordinates[0]),
+          zoom: Math.max(map.getZoom(), 15),
+          duration: 600,
+        });
       }
     }
   }, [selectedPlotCode, plots, isLoaded]);
@@ -610,57 +706,43 @@ export function MapView({
   return (
     <section
       aria-label="Peta geospasial Kabupaten Brebes"
-      className={`relative h-[520px] w-full overflow-hidden rounded-xl border border-slate-200 bg-slate-100 ${className}`.trim()}
+      className={`relative w-full overflow-hidden bg-slate-100 ${className}`}
     >
       <div ref={containerRef} className="h-full w-full" />
 
-      {/* Legenda overlay */}
-      <div className="pointer-events-none absolute bottom-3 left-3 max-w-xs rounded-lg border border-slate-200/90 bg-white/95 p-3 text-xs text-slate-700 shadow-sm backdrop-blur">
-        <p className="mb-1.5 font-semibold text-slate-900">
-          Klaster Bawang Merah Brebes
-        </p>
-
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3 w-4 rounded-sm border border-emerald-700 bg-emerald-600/50" />
-            <span>NDVI sehat (&ge; 0.68)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3 w-4 rounded-sm border border-amber-600 bg-amber-500/50" />
-            <span>Mendekati panen (&lt; 0.68)</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3 w-4 rounded-sm border-2 border-dashed border-red-700 bg-red-600/40" />
-            <span>Noisy / guardrail aktif</span>
-          </div>
-        </div>
-
-        <div className="mt-2 border-t border-slate-200 pt-2">
-          <p className="mb-1 font-medium text-slate-800">Pembeli OSM</p>
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1">
-            {(Object.keys(BUYER_TYPE_LABELS) as BuyerType[]).map((type) => (
-              <div key={type} className="flex items-center gap-1.5">
-                <span
-                  className="inline-block h-2.5 w-2.5 rounded-full border border-white shadow-sm"
-                  style={{ backgroundColor: BUYER_TYPE_COLORS[type] }}
-                />
-                <span>{BUYER_TYPE_LABELS[type]}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {routeSummary && (
-          <div className="mt-2 flex items-center gap-2 border-t border-slate-200 pt-2 text-[11px] text-slate-600">
-            <span className="inline-block h-1 w-5 rounded bg-blue-600" />
-            <span>
-              Rute {routeSummary.total_distance_km} km · ~
-              {routeSummary.est_duration_min} mnt ({routeSummary.routing_source}
-              )
-            </span>
-          </div>
-        )}
-      </div>
+      <details
+        open={legendOpen}
+        onToggle={(event) => setLegendOpen(event.currentTarget.open)}
+        className="absolute top-3 left-3 max-w-[calc(100%-4.5rem)] lg:top-auto lg:bottom-3 rounded-md bg-white px-3 py-2 text-sm text-slate-800 shadow-md ring-1 ring-slate-900/15"
+      >
+        <summary className="cursor-pointer font-semibold">Keterangan peta</summary>
+        <ul className="mt-2 space-y-1">
+          {(Object.keys(PLOT_STATUS) as PlotStatus[]).map((status) => (
+            <li key={status} className="flex items-center gap-2">
+              <span
+                className="h-3 w-4 rounded-xs border-2"
+                style={{
+                  borderColor: PLOT_STATUS[status].line,
+                  borderStyle: status === "cloudy" ? "dashed" : "solid",
+                  backgroundColor: `${PLOT_STATUS[status].fill}80`,
+                }}
+              />
+              Petak {PLOT_STATUS[status].label.toLowerCase()}
+            </li>
+          ))}
+        </ul>
+        <ul className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-slate-200 pt-2">
+          {(Object.keys(BUYER_TYPE) as BuyerType[]).map((type) => (
+            <li key={type} className="flex items-center gap-2">
+              <span
+                className="size-2.5 rounded-full"
+                style={{ backgroundColor: BUYER_TYPE[type].color }}
+              />
+              {BUYER_TYPE[type].label}
+            </li>
+          ))}
+        </ul>
+      </details>
     </section>
   );
 }

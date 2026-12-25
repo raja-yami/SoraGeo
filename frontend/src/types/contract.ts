@@ -177,7 +177,7 @@ export interface BuyerReplyItem {
   action: BuyerReplyAction;
   agreed_kg: number;
   agreed_price_per_kg: number;
-  buyer_note?: string;
+  buyer_note?: string | null;
   replied_at?: string;
 }
 
@@ -224,11 +224,17 @@ export interface ApproveGate1Request {
   edited_allocations?: EditedAllocation[];
 }
 
+export interface OfferLink {
+  buyer_id: string;
+  buyer_name: string;
+  portal_path: string;
+}
+
 export interface ApproveGate1Response {
   run_id: string;
   status: RunStatus;
   offers_dispatched: number;
-  buyer_portal_url: string;
+  offers: OfferLink[];
   dispatched_at: string;
 }
 
@@ -237,6 +243,7 @@ export type Gate2Decision = "confirm_order" | "cancel";
 export interface ApproveGate2Request {
   decision: Gate2Decision;
   admin_note?: string;
+  excluded_buyer_ids?: string[];
 }
 
 export interface ApproveGate2Response {
@@ -245,20 +252,54 @@ export interface ApproveGate2Response {
   final_order: FinalOrder | null;
 }
 
-// 4. Incoming Buyer Webhook (routes_webhook.py)
-export interface BuyerWebhookRequest {
-  run_id: string;
-  buyer_id: string;
+// 4. Penawaran dan Balasan Pembeli (routes_offers.py, routes_webhook.py)
+export interface OfferReply {
   action: BuyerReplyAction;
   agreed_kg: number;
   agreed_price_per_kg: number;
+  buyer_note: string | null;
+  replied_at: string;
+}
+
+export type OfferState = "open" | "replied" | "closed" | "expired";
+
+export interface PublicOffer {
+  buyer_name: string;
+  commodity: string;
+  harvest_date: string | null;
+  offered_kg: number;
+  offered_price_per_kg: number;
+  expires_at: string;
+  state: OfferState;
+  reply: OfferReply | null;
+}
+
+export interface BuyerWebhookRequest {
+  offer_token: string;
+  action: BuyerReplyAction;
+  agreed_kg?: number;
+  agreed_price_per_kg?: number;
   buyer_note?: string;
 }
 
 export interface BuyerWebhookResponse {
-  run_id: string;
-  status: RunStatus;
   message: string;
+  offer: PublicOffer;
+}
+
+export interface RunOffer extends OfferLink {
+  offered_kg: number;
+  offered_price_per_kg: number;
+  notified: boolean;
+  reply: OfferReply | null;
+}
+
+export interface RunOffersResponse {
+  run_id: string;
+  total_count: number;
+  replied_count: number;
+  can_continue: boolean;
+  offers: RunOffer[];
 }
 
 // 5. Format Error Standar

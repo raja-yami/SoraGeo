@@ -1,20 +1,71 @@
-/* Stylesheet global frontend Next.js + Tailwind CSS */
 @import "tailwindcss";
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
+@theme {
+  --font-sans: "Red Hat Text Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* Warna aksi, diambil dari kulit bawang merah. Hijau, kuning, dan merah tidak dipakai
+     untuk tombol karena di peta ketiganya menandai kondisi petak. */
+  --color-bawang-50: #fcf3f7;
+  --color-bawang-100: #f7e1eb;
+  --color-bawang-300: #dc9dbb;
+  --color-bawang-600: #a02a68;
+  --color-bawang-700: #841b52;
+  --color-bawang-800: #681340;
+
+  --animate-stage: stage 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  @keyframes stage {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+
+  --animate-band: band 500ms cubic-bezier(0.16, 1, 0.3, 1);
+  @keyframes band {
+    from {
+      clip-path: inset(0 50%);
+    }
+    to {
+      clip-path: inset(0);
+    }
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-white text-slate-900 antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply tracking-tight text-balance;
+  }
+
+  /* Tombol keputusan menempel di bawah layar. Sisakan ruang supaya isian yang sedang
+     difokuskan tidak tertutup. */
+  html {
+    scroll-padding-bottom: 6rem;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-bawang-700;
+  }
+
+  ::selection {
+    @apply bg-bawang-100;
+  }
+
+  input,
+  textarea {
+    @apply caret-bawang-700;
   }
 }
 
 .maplibregl-popup-content {
-  border-radius: 0.5rem;
-  border: 1px solid #e2e8f0;
-  padding: 0.625rem 0.75rem;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  @apply rounded-md px-3 py-2.5 font-sans shadow-md;
+}
+
+[data-scale="plot"] .village-marker {
+  display: none;
 }

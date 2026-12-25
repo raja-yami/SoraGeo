@@ -13,143 +13,132 @@ import type {
   GetBuyersParams,
   MarketPriceResponse,
   PlotFeatureCollection,
+  PublicOffer,
+  RunOffersResponse,
 } from "../types/contract";
 
-export const API_BASE_URL =
+const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
-export class ApiRequestError extends Error {
-  readonly status: number;
-  readonly errorCode: string;
-  readonly detail?: Record<string, unknown>;
-
+// Galat dari backend dengan pesan yang boleh ditampilkan ke pengguna.
+// status 0 berarti permintaan tidak sampai atau jawabannya tidak diterima.
+export class ApiError extends Error {
   constructor(
+    readonly status: number,
+    readonly code: string,
     message: string,
-    status: number,
-    errorCode = "HTTP_ERROR",
-    detail?: Record<string, unknown>,
   ) {
     super(message);
-    this.name = "ApiRequestError";
-    this.status = status;
-    this.errorCode = errorCode;
-    this.detail = detail;
+    this.name = "ApiError";
   }
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
+function post<T>(path: string, body?: unknown): Promise<T> {
+  return request(path, {
+    method: "POST",
+    ...(body !== undefined && {
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
   });
+}
 
-  if (!response.ok) {
-    let parsedError: ApiErrorResponse | null = null;
-    try {
-      parsedError = (await response.json()) as ApiErrorResponse;
-    } catch {
-      parsedError = null;
-    }
+// run_id bisa datang dari alamat yang diketik sendiri (?run=…), jadi harus di-encode.
+function runPath(runId: string, action = ""): string {
+  return `/api/agent/runs/${encodeURIComponent(runId)}${action}`;
+}
 
-    throw new ApiRequestError(
-      parsedError?.message ??
-        `Permintaan ke ${path} gagal dengan status HTTP ${response.status}.`,
-      response.status,
-      parsedError?.error_code ?? `HTTP_${response.status}`,
-      parsedError?.detail,
+async function request<T>(
+  path: string,
+  init: RequestInit = { cache: "no-store" },
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, init);
+  } catch {
+    throw new ApiError(
+      0,
+      "NETWORK_ERROR",
+      "Server tidak terjangkau. Periksa koneksi internet, lalu coba lagi.",
     );
   }
 
-  return (await response.json()) as T;
-}
-
-export async function createRun(
-  payload: CreateAgentRunRequest,
-): Promise<AgentRunResponse> {
-  return requestJson<AgentRunResponse>("/api/agent/runs", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-}
-
-export async function getRun(runId: string): Promise<AgentRunResponse> {
-  return requestJson<AgentRunResponse>(
-    `/api/agent/runs/${encodeURIComponent(runId)}`,
-    {
-      method: "GET",
-      cache: "no-store",
-    },
+  if (response.ok) {
+    return (await response.json()) as T;
+  }
+  const error = (await response
+    .json()
+    .catch(() => null)) as Partial<ApiErrorResponse> | null;
+  throw new ApiError(
+    response.status,
+    error?.error_code ?? "UNKNOWN_ERROR",
+    error?.message ?? "Server sedang bermasalah. Coba lagi beberapa saat lagi.",
   );
 }
 
-export async function approveGate1(
+export function createRun(
+  payload: CreateAgentRunRequest,
+): Promise<AgentRunResponse> {
+  return post("/api/agent/runs", payload);
+}
+
+export function getRun(runId: string): Promise<AgentRunResponse> {
+  return request(runPath(runId));
+}
+
+export function approveGate1(
   runId: string,
   payload: ApproveGate1Request,
 ): Promise<ApproveGate1Response> {
-  return requestJson<ApproveGate1Response>(
-    `/api/agent/runs/${encodeURIComponent(runId)}/approve-gate-1`,
-    {
-      method: "POST",
-      body: JSON.stringify(payload),
-    },
-  );
+  return post(runPath(runId, "/approve-gate-1"), payload);
 }
 
-export async function approveGate2(
+export function approveGate2(
   runId: string,
   payload: ApproveGate2Request,
 ): Promise<ApproveGate2Response> {
-  return requestJson<ApproveGate2Response>(
-    `/api/agent/runs/${encodeURIComponent(runId)}/approve-gate-2`,
-    {
-      method: "POST",
-      body: JSON.stringify(payload),
-    },
-  );
+  return post(runPath(runId, "/approve-gate-2"), payload);
 }
 
-export async function getPlots(): Promise<PlotFeatureCollection> {
-  return requestJson<PlotFeatureCollection>("/api/geo/plots", {
-    method: "GET",
-  });
+export function getPlots(): Promise<PlotFeatureCollection> {
+  return request("/api/geo/plots");
 }
 
-export async function getBuyers(
-  params?: GetBuyersParams,
+export function getBuyers(
+  params: GetBuyersParams = {},
 ): Promise<BuyerFeatureCollection> {
-  const search = new URLSearchParams();
-  if (params?.radius_km !== undefined) {
-    search.set("radius_km", String(params.radius_km));
+  const query = new URLSearchParams();
+  if (params.radius_km !== undefined) {
+    query.set("radius_km", String(params.radius_km));
   }
-  if (params?.buyer_type) {
-    search.set("buyer_type", params.buyer_type);
+  if (params.buyer_type) {
+    query.set("buyer_type", params.buyer_type);
   }
-  const suffix = search.size > 0 ? `?${search.toString()}` : "";
-  return requestJson<BuyerFeatureCollection>(`/api/geo/buyers${suffix}`, {
-    method: "GET",
-  });
+  return request(query.size > 0 ? `/api/geo/buyers?${query}` : "/api/geo/buyers");
 }
 
-export async function getMarketPrices(
+export function getMarketPrices(
   commodity = "bawang_merah",
 ): Promise<MarketPriceResponse> {
-  const search = new URLSearchParams({ commodity });
-  return requestJson<MarketPriceResponse>(
-    `/api/geo/market-prices?${search.toString()}`,
-    {
-      method: "GET",
-    },
+  return request(
+    `/api/geo/market-prices?commodity=${encodeURIComponent(commodity)}`,
   );
 }
 
-export async function sendBuyerReply(
+export function getOffer(token: string): Promise<PublicOffer> {
+  return request(`/api/offers/${encodeURIComponent(token)}`);
+}
+
+export function sendBuyerReply(
   payload: BuyerWebhookRequest,
 ): Promise<BuyerWebhookResponse> {
-  return requestJson<BuyerWebhookResponse>("/api/webhooks/buyer-reply", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+  return post("/api/webhooks/buyer-reply", payload);
+}
+
+export function getRunOffers(runId: string): Promise<RunOffersResponse> {
+  return request(runPath(runId, "/offers"));
+}
+
+export function continueToGate2(runId: string): Promise<RunOffersResponse> {
+  return post(runPath(runId, "/continue"));
 }
