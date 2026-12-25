@@ -1,6 +1,7 @@
 // Client fetch ke backend FastAPI sesuai kontrak JSON di docs/api-contract.md.
 import type {
   AgentRunResponse,
+  ApiErrorResponse,
   ApproveGate1Request,
   ApproveGate1Response,
   ApproveGate2Request,
@@ -14,59 +15,141 @@ import type {
   PlotFeatureCollection,
 } from "../types/contract";
 
-const API_BASE_URL =
+export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
-export async function createRun(
-  _payload: CreateAgentRunRequest,
-): Promise<AgentRunResponse> {
-  throw new Error(`TODO: Implement POST ${API_BASE_URL}/api/agent/runs`);
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly errorCode: string;
+  readonly detail?: Record<string, unknown>;
+
+  constructor(
+    message: string,
+    status: number,
+    errorCode = "HTTP_ERROR",
+    detail?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+    this.errorCode = errorCode;
+    this.detail = detail;
+  }
 }
 
-export async function getRun(_runId: string): Promise<AgentRunResponse> {
-  throw new Error(
-    `TODO: Implement GET ${API_BASE_URL}/api/agent/runs/${_runId}`,
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  if (!response.ok) {
+    let parsedError: ApiErrorResponse | null = null;
+    try {
+      parsedError = (await response.json()) as ApiErrorResponse;
+    } catch {
+      parsedError = null;
+    }
+
+    throw new ApiRequestError(
+      parsedError?.message ??
+        `Permintaan ke ${path} gagal dengan status HTTP ${response.status}.`,
+      response.status,
+      parsedError?.error_code ?? `HTTP_${response.status}`,
+      parsedError?.detail,
+    );
+  }
+
+  return (await response.json()) as T;
+}
+
+export async function createRun(
+  payload: CreateAgentRunRequest,
+): Promise<AgentRunResponse> {
+  return requestJson<AgentRunResponse>("/api/agent/runs", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function getRun(runId: string): Promise<AgentRunResponse> {
+  return requestJson<AgentRunResponse>(
+    `/api/agent/runs/${encodeURIComponent(runId)}`,
+    {
+      method: "GET",
+      cache: "no-store",
+    },
   );
 }
 
 export async function approveGate1(
-  _runId: string,
-  _payload: ApproveGate1Request,
+  runId: string,
+  payload: ApproveGate1Request,
 ): Promise<ApproveGate1Response> {
-  throw new Error(
-    `TODO: Implement POST ${API_BASE_URL}/api/agent/runs/${_runId}/approve-gate-1`,
+  return requestJson<ApproveGate1Response>(
+    `/api/agent/runs/${encodeURIComponent(runId)}/approve-gate-1`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
   );
 }
 
 export async function approveGate2(
-  _runId: string,
-  _payload: ApproveGate2Request,
+  runId: string,
+  payload: ApproveGate2Request,
 ): Promise<ApproveGate2Response> {
-  throw new Error(
-    `TODO: Implement POST ${API_BASE_URL}/api/agent/runs/${_runId}/approve-gate-2`,
+  return requestJson<ApproveGate2Response>(
+    `/api/agent/runs/${encodeURIComponent(runId)}/approve-gate-2`,
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    },
   );
 }
 
 export async function getPlots(): Promise<PlotFeatureCollection> {
-  throw new Error(`TODO: Implement GET ${API_BASE_URL}/api/geo/plots`);
+  return requestJson<PlotFeatureCollection>("/api/geo/plots", {
+    method: "GET",
+  });
 }
 
 export async function getBuyers(
-  _params?: GetBuyersParams,
+  params?: GetBuyersParams,
 ): Promise<BuyerFeatureCollection> {
-  throw new Error(`TODO: Implement GET ${API_BASE_URL}/api/geo/buyers`);
+  const search = new URLSearchParams();
+  if (params?.radius_km !== undefined) {
+    search.set("radius_km", String(params.radius_km));
+  }
+  if (params?.buyer_type) {
+    search.set("buyer_type", params.buyer_type);
+  }
+  const suffix = search.size > 0 ? `?${search.toString()}` : "";
+  return requestJson<BuyerFeatureCollection>(`/api/geo/buyers${suffix}`, {
+    method: "GET",
+  });
 }
 
 export async function getMarketPrices(
-  _commodity = "bawang_merah",
+  commodity = "bawang_merah",
 ): Promise<MarketPriceResponse> {
-  throw new Error(`TODO: Implement GET ${API_BASE_URL}/api/geo/market-prices`);
+  const search = new URLSearchParams({ commodity });
+  return requestJson<MarketPriceResponse>(
+    `/api/geo/market-prices?${search.toString()}`,
+    {
+      method: "GET",
+    },
+  );
 }
 
 export async function sendBuyerReply(
-  _payload: BuyerWebhookRequest,
+  payload: BuyerWebhookRequest,
 ): Promise<BuyerWebhookResponse> {
-  throw new Error(
-    `TODO: Implement POST ${API_BASE_URL}/api/webhooks/buyer-reply`,
-  );
+  return requestJson<BuyerWebhookResponse>("/api/webhooks/buyer-reply", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }

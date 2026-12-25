@@ -1,4 +1,20 @@
 /* Stylesheet global frontend Next.js + Tailwind CSS */
 @import "tailwindcss";
 
-/* TODO: Tambahkan token warna dan override style MapLibre GL di sini */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.maplibregl-popup-content {
+  border-radius: 0.5rem;
+  border: 1px solid #e2e8f0;
+  padding: 0.625rem 0.75rem;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+}
