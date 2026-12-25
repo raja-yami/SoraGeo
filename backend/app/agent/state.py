@@ -30,3 +30,8 @@ class AgentState(TypedDict, total=False):
     buyer_replies: list[dict[str, Any]]
     gate_2_decision: dict[str, Any] | None
     final_order: dict[str, Any] | None
+    # Internal graf, tidak dikirim ke frontend (lihat run_store.run_response).
+    plan: dict[str, Any] | None
+    plot: dict[str, Any] | None
+    ndvi_series: list[dict[str, Any]]
+    logistics: dict[str, Any] | None
