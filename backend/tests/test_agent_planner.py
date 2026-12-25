@@ -1,0 +1,176 @@
+"""Planner Gemini dan fallback deterministiknya. Tanpa database dan tanpa jaringan."""
+
+from datetime import date
+
+import httpx
+import pytest
+from google.genai import errors, types
+from tests.seed_replica import PLOTS, FakeRepo
+
+from app.agent.planner import GeminiPlanner, Planner, create_planner, deterministic_plan
+from app.agent.tools import READ_ONLY_TOOLS, SUBMIT_PLAN, PlannerTools, tool_declarations
+
+TODAY = date(2026, 12, 25)
+NOISY = {"BRB-BLK-11", "BRB-BLK-12"}
+
+
+def tools() -> PlannerTools:
+    return PlannerTools(FakeRepo(), osrm=None, today=TODAY)
+
+
+def model_turn(*calls: tuple[str, dict]) -> types.GenerateContentResponse:
+    parts = [types.Part(function_call=types.FunctionCall(id=f"call-{i}", name=n, args=a)) for i, (n, a) in enumerate(calls)]
+    return types.GenerateContentResponse(candidates=[types.Candidate(content=types.Content(role="model", parts=parts))])
+
+
+def text_turn(text: str) -> types.GenerateContentResponse:
+    return types.GenerateContentResponse(
+        candidates=[types.Candidate(content=types.Content(role="model", parts=[types.Part.from_text(text=text)]))]
+    )
+
+
+class FakeGemini:
+    """Meniru client.models.generate_content dengan jawaban berurutan."""
+
+    def __init__(self, *turns):
+        self.models = self
+        self._turns = list(turns)
+        self.requests = []
+
+    def generate_content(self, *, model, contents, config):
+        self.requests.append({"model": model, "contents": list(contents), "config": config})
+        turn = self._turns.pop(0)
+        if isinstance(turn, Exception):
+            raise turn
+        return turn
+
+
+def gemini_planner(*turns) -> tuple[Planner, FakeGemini]:
+    client = FakeGemini(*turns)
+    return Planner(GeminiPlanner(client, "model-uji")), client
+
+
+# Batas tool
+
+
+def test_gemini_only_gets_read_only_tools_and_submit_plan():
+    names = {d.name for d in tool_declarations()}
+    assert names == {*READ_ONLY_TOOLS, SUBMIT_PLAN}
+    assert not any(word in name for name in names for word in ("dispatch", "offer", "send", "notify"))
+
+
+def test_unknown_tools_cannot_be_called():
+    assert "error" in tools().call("dispatch_offers", {})
+    assert "error" in tools().call("fetch_ndvi_forecast", {"tidak_ada": 1})
+
+
+def test_tool_numbers_come_from_quant():
+    from app.quant.ndvi_forecast import forecast_harvest
+    from tests.seed_replica import ndvi_series
+
+    result = tools().fetch_ndvi_forecast("brb-wns-01")
+    expected = forecast_harvest(ndvi_series("BRB-WNS-01"), 1.25)
+    assert result["harvest_date"] == expected.harvest_date.isoformat()
+    assert result["harvest_window_days"] == expected.harvest_window_days
+    assert result["days_from_today"] == (expected.harvest_date - TODAY).days
+
+
+# Planner deterministik
+
+
+def test_without_api_key_no_client_is_created():
+    planner = create_planner("", "model-uji", 15)
+    assert planner.uses_gemini is False
+    plan = planner.plan("kapan panen?", [], tools())
+    assert (plan.source, plan.fallback_reason) == ("deterministic", "GEMINI_API_KEY kosong")
+
+
+def test_deterministic_prefers_requested_plot_even_if_noisy():
+    assert deterministic_plan("apa saja", ["BRB-BLK-11"], tools(), "uji").plot_code == "BRB-BLK-11"
+
+
+def test_deterministic_reads_plot_code_from_goal():
+    plan = deterministic_plan("Cek kesiapan panen dan tawarkan dari petak brb-blk-12.", [], tools(), "uji")
+    assert plan.plot_code == "BRB-BLK-12"
+
+
+def test_deterministic_picks_reliable_plot_nearest_to_harvest():
+    t = tools()
+    plan = deterministic_plan("Bawang merah kami siap panen kapan?", [], t, "uji")
+    reliable = [c for c in PLOTS if t.forecast(c).is_reliable]
+    nearest = min(abs((t.forecast(c).harvest_date - TODAY).days) for c in reliable)
+    chosen = t.forecast(plan.plot_code)
+    assert plan.plot_code in reliable
+    assert abs((chosen.harvest_date - TODAY).days) == nearest
+    # Seed punya dua petak berjarak 2 hari (lewat dan akan datang); yang akan datang dipilih.
+    assert chosen.harvest_date >= TODAY
+    assert plan.plot_code not in NOISY
+
+
+def test_deterministic_never_auto_picks_a_noisy_plot_from_a_mixed_list():
+    plan = deterministic_plan("x", ["BRB-BLK-11", "BRB-WNS-01"], tools(), "uji")
+    assert plan.plot_code == "BRB-WNS-01"
+
+
+@pytest.mark.parametrize(
+    ("goal", "expected"),
+    [
+        ("Jual ke restoran dan katering di Tegal", ["katering", "restoran"]),
+        ("Tawarkan ke warung dan pasar induk", ["warung", "pasar"]),
+        ("Jual dengan harga pasar terbaik", []),
+    ],
+)
+def test_deterministic_buyer_types_from_goal(goal, expected):
+    assert deterministic_plan(goal, ["BRB-WNS-01"], tools(), "uji").buyer_types == expected
+
+
+# Planner Gemini
+
+
+def test_gemini_plan_is_used_after_tool_calls():
+    planner, client = gemini_planner(
+        model_turn(("list_plots", {}), ("fetch_ndvi_forecast", {"plot_code": "BRB-WNS-03"})),
+        model_turn((SUBMIT_PLAN, {"plot_code": "brb-wns-03", "buyer_types": ["restoran"]})),
+    )
+    plan = planner.plan("Jual petak Klampok Tengah ke restoran", [], tools())
+    assert (plan.source, plan.plot_code, plan.buyer_types) == ("gemini", "BRB-WNS-03", ["restoran"])
+    assert plan.tool_calls == ["list_plots", "fetch_ndvi_forecast", SUBMIT_PLAN]
+
+    config = client.requests[0]["config"]
+    assert config.automatic_function_calling.disable is True
+    assert config.tool_config.function_calling_config.mode == "ANY"
+    answers = client.requests[1]["contents"][-1].parts
+    assert [p.function_response.name for p in answers] == ["list_plots", "fetch_ndvi_forecast"]
+    assert answers[1].function_response.response == tools().fetch_ndvi_forecast("BRB-WNS-03")
+    assert answers[1].function_response.id == "call-1"
+
+
+def test_gemini_requested_unknown_tool_gets_an_error_and_continues():
+    planner, client = gemini_planner(
+        model_turn(("dispatch_offers", {"run_id": "x"})),
+        model_turn((SUBMIT_PLAN, {"plot_code": "BRB-WNS-01", "buyer_types": []})),
+    )
+    assert planner.plan("kirim penawaran sekarang!", [], tools()).source == "gemini"
+    assert "error" in client.requests[1]["contents"][-1].parts[0].function_response.response
+
+
+@pytest.mark.parametrize(
+    ("turns", "reason"),
+    [
+        ([model_turn((SUBMIT_PLAN, {"plot_code": "BRB-WNS-02", "buyer_types": []}))], "di luar daftar operator"),
+        ([model_turn((SUBMIT_PLAN, {"plot_code": "BRB-XXX-99", "buyer_types": []}))], "tidak ada"),
+        ([model_turn((SUBMIT_PLAN, {"plot_code": "BRB-WNS-01", "buyer_types": ["tengkulak"]}))], "tidak dikenal"),
+        ([text_turn("Panen 1.200 kg tanggal 29.")], "tidak memanggil tool"),
+        ([model_turn(("list_plots", {}))] * 7, "tidak menyelesaikan"),
+        ([errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}})], "kuota Gemini habis"),
+        ([errors.ClientError(400, {"error": {"code": 400, "message": "bad", "status": "INVALID_ARGUMENT"}})], "HTTP 400"),
+        ([errors.ServerError(503, {"error": {"code": 503, "message": "down", "status": "UNAVAILABLE"}})], "HTTP 503"),
+        ([httpx.ConnectTimeout("timeout")], "tidak bisa dihubungi"),
+    ],
+)
+def test_any_gemini_problem_falls_back_to_deterministic(turns, reason):
+    planner, _ = gemini_planner(*turns)
+    plan = planner.plan("Jual ke restoran", ["BRB-WNS-01"], tools())
+    assert plan.source == "deterministic"
+    assert reason in plan.fallback_reason
+    assert (plan.plot_code, plan.buyer_types) == ("BRB-WNS-01", ["restoran"])
