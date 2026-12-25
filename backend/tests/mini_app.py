@@ -1,7 +1,6 @@
 """Server tiruan yang mengikuti docs/api-contract.md, memakai graf dari mini_graph.py.
 
-Kegunaan: mencoba dashboard, portal pembeli, dan smoke_test.py sebelum routes_agent.py dan
-routes_geo.py selesai.
+Kegunaan: mencoba dashboard, portal pembeli, dan smoke_test.py tanpa PostGIS, Gemini, atau OSRM.
     uvicorn tests.mini_app:app --port 8000
 
 Jangan di-deploy dan jangan direkam untuk video demo: angka panennya tidak dihitung.

@@ -1,4 +1,4 @@
-"""Graf tiruan untuk menguji alur pembeli sebelum graph.py (P1) selesai.
+"""Graf tiruan untuk menguji alur pembeli tanpa database petak, Gemini, atau OSRM.
 
 Angka prediksi dan alokasi diambil dari fixtures/demo.json, bukan hasil perhitungan. Yang asli
 hanya node dari BuyerFlow, dua gerbang interrupt(), dan checkpoint di PostgreSQL.
@@ -37,7 +37,11 @@ def _gate_1(state: AgentState) -> dict:
     edits = {item["buyer_id"]: item for item in decision.get("edited_allocations") or []}
     return {
         "status": "running",
-        "allocations": [{**item, **edits.get(item["buyer_id"], {})} for item in state["allocations"]],
+        "allocations": [
+            allocation
+            for item in state["allocations"]
+            if (allocation := {**item, **edits.get(item["buyer_id"], {})})["allocated_kg"] > 0
+        ],
     }
 
 
