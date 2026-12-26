@@ -8,9 +8,13 @@ Bahan untuk mengisi Surat Pernyataan Orisinalitas. Guidebook meminta alat dan ba
 | 24–25 Des 2026 | P4 | Claude Code (Claude) | `backend/app/config.py`, `db.py`, `main.py`, `errors.py`, `Dockerfile`, CI, `backend/scripts/` | Menulis kode dan konfigurasi | _isi_ |
 | 25 Des 2026 | P4 | Claude Code (Claude) | Seluruh `frontend/src/components/` dan `frontend/src/app/`. `MapView.tsx` buatan tim, diubah | Merancang antarmuka dan menulis kode | _isi_ |
 | 25 Des 2026 | P4 | Claude Code (Claude) | Posisi dan luas 12 petak contoh, README, `docs/` | Memperbaiki data contoh dan menulis dokumentasi | _isi_ |
+| 25 Des 2026 | P4 | Claude Code (Claude) | `db/schema.sql` dan `db/seed.sql` buatan tim, diubah. Deploy ke Neon, Railway, dan Vercel | Menggabungkan pekerjaan tim, membetulkan data petak, memberi tanda data simulasi, dan menyiapkan layanan | _isi_ |
 | 25 Des 2026 | P4 | Gemini Helium | `backend/app/`, `db/offers.sql`, `frontend/src/`, CI, `docs/` | Meninjau kode tanpa mengubah berkas. Temuannya diperiksa dan diperbaiki lewat Claude Code | _isi_ |
 | 25 Des 2026 | P1 | Kiro (Claude Opus 5.5) | `.kiro/steering/sora-architecture.md`, `backend/app/quant/`, `backend/app/geo/`, `backend/app/agent/{prompts,tools,planner,run_store,graph}.py`, `backend/app/api/{routes_geo,routes_agent}.py`, `backend/app/clock.py`, `backend/app/main.py`, `backend/tests/test_{quant,routes_geo,agent_planner,agent_graph,agent_api}.py`, `backend/tests/seed_replica.py` | Menulis kode, integrasi `BuyerFlow` P4, modul kuantitatif, pengujian, dan dokumentasi steering | Haikal |
+| 25 Des 2026 | P4 | Claude Code (Claude) | `frontend/src/components/ApprovalGate1.tsx`, `backend/app/geo/repository.py`, `backend/app/agent/graph.py`, `backend/tests/seed_replica.py`, `docs/`, `.github/workflows/` | Menyambungkan dashboard ke agen asli, memberi tanda NDVI simulasi, pengujian, dan deploy | _isi_ |
+| 26 Des 2026 | P4 | Claude Code (Claude) | `backend/app/agent/planner.py`, `backend/app/config.py`, `backend/tests/test_agent_planner.py` | Menambah model Gemini cadangan dan mengganti model bawaan yang tidak menjawab | _isi_ |
+| 26 Des 2026 | P4 | Claude Code (Claude) | `db/seed.sql`, `backend/tests/`, `docs/`, `frontend/src/components/Dashboard.tsx` | Memberi tanda data contoh pada harga acuan yang semula tertulis dari PIHPS | _isi_ |
 
-Guidebook mencontohkan AI untuk _brainstorming_, dokumentasi, _debugging_, dan _refactoring_. Menulis kode dan antarmuka tidak ada di daftar itu, jadi tanyakan ke narahubung sebelum mengumpulkan dan simpan jawabannya.
+Guidebook mencontohkan AI untuk _brainstorming_, dokumentasi, _debugging_, dan _refactoring_. Menulis kode dan antarmuka tidak ada di daftar itu, jadi P4 sudah menanyakannya ke narahubung. Simpan jawabannya di sini: _isi tanggal dan isi jawaban_.
 
 Untuk setiap baris, anggota yang memeriksa harus bisa menjelaskan kodenya. Kepemilikan kode bernilai 25% di Tahap Final.

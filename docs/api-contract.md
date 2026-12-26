@@ -1,11 +1,11 @@
 # API Contract — Sora (SoraGeo)
 
-Dokumen ini menjadi kesepakatan tunggal antara **Backend (FastAPI + LangGraph)** dan **Frontend (Next.js + MapLibre)**. Selama pengembangan paralel, frontend wajib menggunakan skema ini di `frontend/src/types/contract.ts` dan `frontend/src/lib/mockData.ts`.
+Dokumen ini menjadi kesepakatan tunggal antara **Backend (FastAPI + LangGraph)** dan **Frontend (Next.js + MapLibre)**. Tipe di frontend ada di `frontend/src/types/contract.ts`.
 
 - **Base URL (Lokal):** `http://localhost:8000`
 - **Format:** `application/json`
 - **Standar Koordinat GeoJSON / MapLibre / PostGIS:** `[longitude, latitude]` (WGS84 / EPSG:4326).
-- **Wilayah Pilot:** Kabupaten Brebes (Klaster Wanasari & Bulakamba — Klampok, Sawojajar, Sidamulya; pusat `[108.995, -6.885]`).
+- **Wilayah Pilot:** Kabupaten Brebes (Klaster Wanasari & Bulakamba — Klampok, Sawojajar, Luwungragi; pusat `[109.0, -6.852]`).
 - **Komoditas Default:** `bawang_merah` (*Allium cepa* var. *ascalonicum*).
 
 ---
@@ -17,8 +17,8 @@ Dokumen ini menjadi kesepakatan tunggal antara **Backend (FastAPI + LangGraph)**
 | `running` | Agen sedang memanggil tool & menghitung | Tampilkan spinner & polling `GET /api/agent/runs/{run_id}` |
 | `waiting_gate_1` | Agen berhenti di `interrupt()` Gate 1 | Buka panel **ApprovalGate1** (review/edit alokasi & harga) |
 | `rejected_uncertainty` | Interval ketidakpastian panen terlalu lebar | Tampilkan peringatan guardrail & tiket verifikasi lapangan |
-| `waiting_buyer` | Penawaran sudah dikirim via webhook/email | Tampilkan link/status tunggu balasan di `/buyer-reply/{run_id}` |
-| `waiting_gate_2` | Balasan pembeli masuk, draf pesanan siap | Buka panel **ApprovalGate2** (konfirmasi penguncian pesanan) |
+| `waiting_buyer` | Penawaran sudah dikirim, menunggu balasan **semua** pembeli | Tampilkan panel **BuyerOffersPanel** (tautan tiap pembeli + tombol lanjut) |
+| `waiting_gate_2` | Semua pembeli membalas, atau admin memilih lanjut | Buka panel **ApprovalGate2** (konfirmasi penguncian pesanan) |
 | `completed` | Pesanan dikunci final | Tampilkan ringkasan pesanan & kode `order_code` |
 | `cancelled` | Dibatalkan admin di Gate 1 atau Gate 2 | Tampilkan status batal |
 
@@ -40,11 +40,11 @@ Mengambil seluruh poligon petak lahan (12 petak pilot) beserta ringkasan NDVI te
         "type": "Polygon",
         "coordinates": [
           [
-            [108.9912, -6.8825],
-            [108.9935, -6.8825],
-            [108.9935, -6.8842],
-            [108.9912, -6.8842],
-            [108.9912, -6.8825]
+            [108.990112, -6.863692],
+            [108.991124, -6.863912],
+            [108.991328, -6.862948],
+            [108.990338, -6.862711],
+            [108.990112, -6.863692]
           ]
         ]
       },
@@ -109,7 +109,7 @@ Mengambil harga pasar referensi terbaru (dengan *fallback cache* di PostgreSQL).
   "region": "Brebes - Wanasari/Bulakamba",
   "reference_price_per_kg": 32000,
   "price_range": { "min": 29500, "max": 35000 },
-  "source": "PIHPS / Panel Harga Pangan (Cached Snapshot)",
+  "source": "data contoh",
   "recorded_at": "2026-12-24T08:00:00+07:00",
   "is_fallback_cache": true
 }
@@ -143,7 +143,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
       "step": "fetch_ndvi_timeseries",
       "status": "ok",
       "timestamp": "2026-12-24T20:10:01+07:00",
-      "summary": "Mengambil 16 observasi NDVI Sentinel-2 untuk petak BRB-WNS-01 (Klampok)."
+      "summary": "Planner Gemini memilih petak BRB-WNS-01 setelah 4 pemanggilan tool. Mengambil 16 observasi NDVI simulasi untuk petak BRB-WNS-01 (Klampok). Tutupan awan 0% observasi."
     },
     {
       "step": "predict_harvest_stats",
@@ -178,7 +178,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
       "buyer_type": "restoran",
       "allocated_kg": 350,
       "offer_price_per_kg": 33500,
-      "distance_km": 6.8,
+      "distance_km": 8.0,
       "est_logistics_cost": 115000,
       "est_net_margin": 11610000
     },
@@ -188,7 +188,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
       "buyer_type": "katering",
       "allocated_kg": 500,
       "offer_price_per_kg": 34000,
-      "distance_km": 17.4,
+      "distance_km": 16.9,
       "est_logistics_cost": 260000,
       "est_net_margin": 16740000
     }
@@ -201,14 +201,14 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
         "geometry": {
           "type": "LineString",
           "coordinates": [
-            [108.9923, -6.8833],
+            [108.99073, -6.86332],
             [109.0421, -6.8732],
             [109.1255, -6.8694]
           ]
         },
         "properties": {
-          "total_distance_km": 24.2,
-          "est_duration_min": 46,
+          "total_distance_km": 19.1,
+          "est_duration_min": 16,
           "routing_source": "osrm"
         }
       }
@@ -232,7 +232,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
       "step": "fetch_ndvi_timeseries",
       "status": "ok",
       "timestamp": "2026-12-24T20:15:01+07:00",
-      "summary": "Mengambil observasi NDVI untuk BRB-BLK-11 (Sidamulya). Tutupan awan rata-rata 62%."
+      "summary": "Mengambil observasi NDVI untuk BRB-BLK-11 (Luwungragi). Tutupan awan rata-rata 62%."
     },
     {
       "step": "predict_harvest_stats",
@@ -244,7 +244,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
   "forecast": {
     "plot_id": "11111111-1111-4111-8111-111111111111",
     "plot_code": "BRB-BLK-11",
-    "plot_name": "Petak Sidamulya Selatan (Noisy)",
+    "plot_name": "Petak Luwungragi Selatan 3",
     "commodity": "bawang_merah",
     "harvest_date": "2027-01-03",
     "harvest_window_days": 6.8,
@@ -257,7 +257,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
   "allocations": [],
   "route_geojson": null,
   "uncertainty_alert": {
-    "reason": "Lebar interval prediksi (±6.8 hari) melebihi ambang aman (±3.0 hari) akibat derau awan pada citra Sentinel-2.",
+    "reason": "Lebar interval prediksi (±6.8 hari) melebihi ambang aman (±3.0 hari) akibat derau awan pada NDVI simulasi (62% observasi berawan).",
     "action_required": "field_verification",
     "ticket_code": "VER-20261224-011",
     "checklist": [
@@ -277,9 +277,7 @@ Mengambil *state* terbaru dari `agent_runs` (digunakan frontend untuk polling st
 
 **Response `200 OK`:** Struktur objek identik dengan response `POST /api/agent/runs` (dengan `buyer_replies` dan `final_order` terisi sesuai tahap).
 
-> **Catatan Transisi Gate 2 (Demo 1 Pembeli vs Multi-Buyer):**
-> - **Demo Utama (Disarankan 1 Pembeli Sintetis):** Saat 1 balasan pembeli masuk (`1 balasan -> waiting_gate_2`), status run langsung berpindah ke `waiting_gate_2` beserta draf `final_order`.
-> - **Multi-Buyer:** Gate 2 terbuka saat minimal 1 balasan masuk (atau mengikuti kebijakan `all_replied` yang disepakati backend). Frontend memetakan `buyer_replies` terhadap `allocations` secara dinamis untuk menampilkan status per pembeli (sudah membalas vs masih menunggu balasan).
+> **Kapan pindah ke Gate 2:** setelah semua pembeli yang ditawari membalas, atau saat admin menekan lanjut (`POST /api/agent/runs/{run_id}/continue`). Dengan 1 pembeli, 1 balasan langsung memindahkan run ke `waiting_gate_2`. Selama belum lengkap, `status` tetap `waiting_buyer` dan status tiap pembeli dibaca dari `GET /api/agent/runs/{run_id}/offers`.
 
 ---
 
@@ -305,7 +303,9 @@ Keputusan Admin pada **Gate 1** (`Command(resume=...)` di LangGraph). Admin dapa
   ]
 }
 ```
-*(Nilai `decision`: `"approve"` | `"reject"`)*
+*(Nilai `decision`: `"approve"` | `"reject"`. `allocated_kg` 0 mengeluarkan pembeli itu dari penawaran, asal masih ada pembeli lain. Jumlah totalnya tidak boleh melebihi `volume_ci_high_kg`.)*
+
+*(`buyer_portal_url` hanya tautan pembeli pertama, peninggalan kontrak lama. Pakai `offers`.)*
 
 **Response `200 OK`:**
 ```json
@@ -313,7 +313,21 @@ Keputusan Admin pada **Gate 1** (`Command(resume=...)` di LangGraph). Admin dapa
   "run_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
   "status": "waiting_buyer",
   "offers_dispatched": 2,
-  "buyer_portal_url": "/buyer-reply/9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "buyer_portal_url": "/buyer-reply/Zk3vQ1n8sYpX0aBcDeFgHiJkLmNoPqRs",
+  "offers": [
+    {
+      "buyer_id": "22222222-2222-4222-8222-222222222201",
+      "buyer_name": "RM Sate Blengong & Katering Brebes",
+      "portal_path": "/buyer-reply/Zk3vQ1n8sYpX0aBcDeFgHiJkLmNoPqRs",
+      "notified": true
+    },
+    {
+      "buyer_id": "22222222-2222-4222-8222-222222222202",
+      "buyer_name": "Katering Bahari Tegal",
+      "portal_path": "/buyer-reply/u7TtW2m5xErY9zAbCdEfGhIjKlMnOpQr",
+      "notified": true
+    }
+  ],
   "dispatched_at": "2026-12-24T20:12:15+07:00"
 }
 ```
@@ -321,16 +335,17 @@ Keputusan Admin pada **Gate 1** (`Command(resume=...)` di LangGraph). Admin dapa
 ---
 
 ### `POST /api/agent/runs/{run_id}/approve-gate-2`
-Keputusan Admin pada **Gate 2** setelah balasan pembeli diterima dan draf pesanan tersusun. Menyetujui ini akan mengunci pesanan secara permanen.
+Keputusan Admin pada **Gate 2** setelah balasan pembeli terkumpul. Menyetujui ini akan mengunci pesanan secara permanen. Isi pesanan diambil dari `buyer_replies` dengan `action` `accept` atau `counter`.
 
 **Request Body:**
 ```json
 {
   "decision": "confirm_order",
-  "admin_note": "Siap kirim pagi tanggal 29 Desember."
+  "admin_note": "Siap kirim pagi tanggal 29 Desember.",
+  "excluded_buyer_ids": []
 }
 ```
-*(Nilai `decision`: `"confirm_order"` | `"cancel"`)*
+*(Nilai `decision`: `"confirm_order"` | `"cancel"`. `excluded_buyer_ids` opsional, untuk pembeli yang tawarannya tidak diterima admin. Kalau tidak ada pembeli yang tersisa, tombol konfirmasi dinonaktifkan dan admin hanya bisa membatalkan.)*
 
 **Response `200 OK`:**
 ```json
@@ -362,36 +377,100 @@ Keputusan Admin pada **Gate 2** setelah balasan pembeli diterima dan draf pesana
 
 ---
 
-## 4. Incoming Buyer Webhook (`routes_webhook.py`)
+## 4. Penawaran dan Balasan Pembeli (`routes_offers.py`, `routes_webhook.py`)
+
+Satu run bisa punya beberapa pembeli. Tiap pembeli mendapat **token acak sendiri**, dan token itu satu-satunya kunci untuk melihat atau menjawab penawarannya. `run_id` tidak pernah dikirim ke pembeli, karena `GET /api/agent/runs/{run_id}` memuat margin dan daftar pembeli lain.
+
+Aturan:
+- Run tetap `waiting_buyer` sampai semua pembeli membalas, atau admin memanggil `POST /api/agent/runs/{run_id}/continue`.
+- Satu balasan per penawaran. Mengirim balasan yang sama dua kali aman dan tetap membalas `200`.
+- Pada `accept`, volume dan harga diambil dari penawaran di database. Angka dari browser diabaikan.
+- Pada `counter`, `agreed_kg` tidak boleh melebihi jatah pembeli itu, karena sisa stok sudah ditawarkan ke pembeli lain.
+
+### `GET /api/offers/{token}`
+Dipakai portal `/buyer-reply/[token]`. Hanya berisi penawaran untuk pembeli itu.
+
+**Response `200 OK`:**
+```json
+{
+  "buyer_name": "RM Sate Blengong & Katering Brebes",
+  "commodity": "bawang_merah",
+  "harvest_date": "2026-12-29",
+  "offered_kg": 350,
+  "offered_price_per_kg": 34000,
+  "expires_at": "2026-12-27T20:12:15+07:00",
+  "state": "open",
+  "reply": null
+}
+```
+*(Nilai `state`: `"open"` | `"replied"` | `"closed"` | `"expired"`)*
 
 ### `POST /api/webhooks/buyer-reply`
-Dipicu oleh halaman **Portal Respon Pembeli** (`/buyer-reply/[runId]`) atau *webhook* email/bot ketika pembeli menerima/menego penawaran. Endpoint ini membangunkan alur agen agar menyusun draf pesanan dan berhenti di `waiting_gate_2`.
+Menyimpan balasan. Balasan terakhir melanjutkan agen ke `waiting_gate_2` di latar, jadi status run bisa tetap `waiting_buyer` sesaat setelah jawaban ini diterima.
 
 **Request Body:**
 ```json
 {
-  "run_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-  "buyer_id": "22222222-2222-4222-8222-222222222201",
-  "action": "accept",
-  "agreed_kg": 350,
-  "agreed_price_per_kg": 34000,
-  "buyer_note": "Setuju, kirim sebelum jam 09.00 WIB."
+  "offer_token": "Zk3vQ1n8sYpX0aBcDeFgHiJkLmNoPqRs",
+  "action": "counter",
+  "agreed_kg": 300,
+  "agreed_price_per_kg": 33000,
+  "buyer_note": "Kirim sebelum jam 09.00 WIB."
 }
 ```
-*(Nilai `action`: `"accept"` | `"counter"` | `"decline"`)*
+*(Nilai `action`: `"accept"` | `"counter"` | `"decline"`. `agreed_kg` dan `agreed_price_per_kg` wajib hanya untuk `counter`, dengan `agreed_kg` paling sedikit 0,01 dan paling banyak `offered_kg`. `buyer_note` maksimal 300 karakter.)*
+
+**Response `200 OK`:**
+```json
+{
+  "message": "Tawaran terkirim. Koperasi akan memeriksanya.",
+  "offer": {
+    "buyer_name": "RM Sate Blengong & Katering Brebes",
+    "commodity": "bawang_merah",
+    "harvest_date": "2026-12-29",
+    "offered_kg": 350,
+    "offered_price_per_kg": 34000,
+    "expires_at": "2026-12-27T20:12:15+07:00",
+    "state": "replied",
+    "reply": {
+      "action": "counter",
+      "agreed_kg": 300,
+      "agreed_price_per_kg": 33000,
+      "buyer_note": "Kirim sebelum jam 09.00 WIB.",
+      "replied_at": "2026-12-24T20:15:20+07:00"
+    }
+  }
+}
+```
+
+### `GET /api/agent/runs/{run_id}/offers`
+Dipakai dashboard admin saat `waiting_buyer` (*polling*).
 
 **Response `200 OK`:**
 ```json
 {
   "run_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-  "status": "waiting_gate_2",
-  "message": "Balasan pembeli diterima. Draf pesanan menunggu persetujuan Gate 2."
+  "total_count": 2,
+  "replied_count": 1,
+  "can_continue": true,
+  "offers": [
+    {
+      "buyer_id": "22222222-2222-4222-8222-222222222201",
+      "buyer_name": "RM Sate Blengong & Katering Brebes",
+      "offered_kg": 350,
+      "offered_price_per_kg": 34000,
+      "portal_path": "/buyer-reply/Zk3vQ1n8sYpX0aBcDeFgHiJkLmNoPqRs",
+      "notified": true,
+      "reply": null
+    }
+  ]
 }
 ```
 
-> **Catatan Kebijakan Transisi Gate 2:**
-> - **Alur Demo Utama:** Disarankan menggunakan 1 pembeli sintetis agar 1 balasan webhook langsung memicu transisi ke `waiting_gate_2` (`1 balasan -> waiting_gate_2`).
-> - **Alur Multi-Buyer:** Jika penawaran dikirim ke lebih dari 1 pembeli, Gate 2 terbuka saat minimal 1 balasan masuk (atau sesuai kebijakan `all_replied` yang disepakati backend; apabila masih menunggu kuorum `all_replied`, `status` dapat tetap `waiting_buyer` sementara balasan tercatat di `buyer_replies`) dengan UI menampilkan status per pembeli.
+### `POST /api/agent/runs/{run_id}/continue`
+Admin lanjut ke Gate 2 tanpa menunggu pembeli yang belum membalas. Penawaran yang belum dijawab ditutup. Tanpa *request body*. Juga dipakai untuk mencoba lagi bila server sempat gagal melanjutkan agen.
+
+**Response `200 OK`:** sama dengan `GET /api/agent/runs/{run_id}/offers`, dengan `can_continue: false`.
 
 ---
 
@@ -409,7 +488,12 @@ Seluruh error `4xx` / `5xx` menggunakan bentuk JSON yang konsisten agar mudah di
 
 Kode status umum:
 - `400 Bad Request`: Parameter tidak valid.
-- `404 Not Found`: `run_id` atau `plot_code` tidak ditemukan.
-- `409 Conflict`: Aksi persetujuan/webhook tidak sesuai status run saat ini.
-- `422 Unprocessable Entity`: Validasi payload Pydantic gagal.
-- `500 Internal Server Error`: Gangguan server / database.
+- `404 Not Found`: `run_id`, `plot_code`, atau token penawaran tidak ditemukan.
+- `409 Conflict`: Aksi persetujuan/webhook tidak sesuai status run saat ini (`OFFER_ALREADY_REPLIED`, `OFFER_CLOSED`, `RUN_NOT_WAITING`).
+- `410 Gone`: Batas waktu penawaran sudah lewat (`OFFER_EXPIRED`).
+- `422 Unprocessable Entity`: Validasi payload gagal (`VALIDATION_ERROR`, `QUANTITY_ABOVE_OFFER`, `NO_ALLOCATIONS`, `INVALID_OFFER_PRICE`, `ALLOCATION_ABOVE_FORECAST`, `NO_ORDER_ITEMS`).
+- `429 Too Many Requests`: Terlalu banyak run baru dari alamat yang sama (`RATE_LIMITED`).
+- `503 Service Unavailable`: Database atau agen belum siap.
+- `500 Internal Server Error`: Gangguan server / database (`INTERNAL_ERROR`).
+
+`HTTPException` dari FastAPI juga dibungkus ke bentuk ini dengan `error_code` `HTTP_<status>`, misalnya `HTTP_404` untuk alamat yang tidak ada.

@@ -2,10 +2,10 @@
 
 Dokumen ini merangkum alur kerja agentic **Sora (SoraGeo)** untuk kebutuhan proposal teknis Tech League 2026.
 
-- **Wilayah Pilot:** Kabupaten Brebes (Klaster Wanasari & Bulakamba — Klampok, Sawojajar, Sidamulya; pusat `[108.995, -6.885]`)
+- **Wilayah Pilot:** Kabupaten Brebes (Klaster Wanasari & Bulakamba — Klampok, Sawojajar, Luwungragi; pusat `[109.0, -6.852]`)
 - **Komoditas Default:** `bawang_merah` (*Allium cepa* var. *ascalonicum*)
 
-> **Status:** Diagram kerangka awal (diselaraskan dengan `docs/api-contract.md`).
+> **Status:** Sesuai dengan `backend/app/agent/graph.py`.
 
 ## Diagram Alur (LangGraph StateGraph + Dual HITL)
 
@@ -19,9 +19,11 @@ flowchart TD
     E -- "Tidak (Aman)" --> G["Optimizer Alokasi & Rute (OSRM + Fallback)"]
     G --> H["Approval Gate 1 (HITL Interrupt #1)\nstatus: waiting_gate_1"]
     H -- "reject" --> X["Dibatalkan\nstatus: cancelled"]
-    H -- "approve" --> I["Kirim Penawaran ke Portal Pembeli\nstatus: waiting_buyer"]
+    H -- "approve" --> I["Kirim Penawaran, 1 Token per Pembeli\nstatus: waiting_buyer"]
     I --> J["Webhook: POST /api/webhooks/buyer-reply"]
-    J --> K["Approval Gate 2 (HITL Interrupt #2)\nstatus: waiting_gate_2"]
+    J --> M{"Semua Membalas\natau Admin Lanjut?"}
+    M -- "Belum" --> I
+    M -- "Ya" --> K["Approval Gate 2 (HITL Interrupt #2)\nstatus: waiting_gate_2"]
     K -- "cancel" --> X
     K -- "confirm_order" --> L["Kunci Pesanan & Terbitkan order_code\nstatus: completed"]
 ```
@@ -32,4 +34,5 @@ flowchart TD
 ## Komponen Kunci
 - **State Persistence:** `PostgresSaver` menyimpan checkpoint graf sehingga eksekusi dapat dijeda dan dilanjutkan di dua interrupt gate.
 - **Uncertainty Guardrail:** Conditional edge mendeteksi petak dengan lebar *prediction interval* NDVI tinggi (mis. `BRB-BLK-11` noisy pada seed). Jika melewati ambang aman, agen otomatis memblokir penawaran, mengubah status menjadi `rejected_uncertainty`, dan menerbitkan tiket verifikasi lapangan (`action_required: "field_verification"`, kode `VER-...`) tanpa melanjutkan ke Approval Gate 1.
-- **Dual Human-in-the-Loop:** Operator memvalidasi/mengedit estimasi & alokasi sebelum pengiriman penawaran (Gate 1, `POST /api/agent/runs/{run_id}/approve-gate-1`), lalu mengunci pesanan akhir setelah respon pembeli masuk melalui `POST /api/webhooks/buyer-reply` (Gate 2, `POST /api/agent/runs/{run_id}/approve-gate-2`).
+- **Menunggu Pembeli:** Node `await_buyer_replies` memakai `interrupt()` sebagai jeda, bukan sebagai gerbang persetujuan. Webhook melanjutkannya dengan id interrupt itu, sehingga balasan pembeli tidak bisa terbaca sebagai persetujuan Gate 2. Pengiriman penawaran tidak didaftarkan sebagai tool Gemini.
+- **Dual Human-in-the-Loop:** Operator memvalidasi/mengedit estimasi & alokasi sebelum pengiriman penawaran (Gate 1, `POST /api/agent/runs/{run_id}/approve-gate-1`), lalu mengunci pesanan akhir setelah semua respon pembeli masuk melalui `POST /api/webhooks/buyer-reply` (Gate 2, `POST /api/agent/runs/{run_id}/approve-gate-2`).

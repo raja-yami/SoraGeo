@@ -44,3 +44,4 @@ def test_every_error_uses_the_standard_format(database_url, _tables, monkeypatch
         assert (response.status_code, response.json()["error_code"]) == (status, code)
         assert set(response.json()) == {"error_code", "message", "detail"}
         assert response.headers["access-control-allow-origin"] == origin["Origin"]
+    assert unknown.json()["message"] == "Alamat ini tidak ada di server."

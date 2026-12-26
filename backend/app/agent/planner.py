@@ -9,6 +9,7 @@ Kedua planner tidak menghasilkan angka; angka dihitung node graf lewat app/quant
 import logging
 import re
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -99,7 +100,7 @@ class GeminiPlanner:
         time_budget_seconds: float = 45,
     ) -> None:
         self._client = client
-        self._model = model
+        self.model = model
         self._max_turns = max_turns
         self._max_tool_calls = max_tool_calls
         self._time_budget = time_budget_seconds
@@ -119,7 +120,7 @@ class GeminiPlanner:
         for _ in range(self._max_turns):
             if time.monotonic() > deadline:
                 raise PlannerError("waktu planner habis")
-            response = self._client.models.generate_content(model=self._model, contents=contents, config=config)
+            response = self._client.models.generate_content(model=self.model, contents=contents, config=config)
             calls = response.function_calls or []
             if not calls:
                 raise PlannerError("Gemini tidak memanggil tool")
@@ -155,34 +156,42 @@ class GeminiPlanner:
 class Planner:
     """Pintu masuk dari graf. Tidak pernah melempar galat karena Gemini."""
 
-    def __init__(self, gemini: GeminiPlanner | None, unavailable_reason: str = "GEMINI_API_KEY kosong") -> None:
-        self._gemini = gemini
+    def __init__(
+        self,
+        gemini: GeminiPlanner | None,
+        unavailable_reason: str = "GEMINI_API_KEY kosong",
+        backups: Sequence[GeminiPlanner] = (),
+    ) -> None:
+        self._models = [gemini, *backups] if gemini else []
         self._unavailable_reason = unavailable_reason
 
     @property
     def uses_gemini(self) -> bool:
-        return self._gemini is not None
+        return bool(self._models)
 
     def plan(self, goal: str, plot_codes: list[str], tools: PlannerTools) -> Plan:
-        if self._gemini is None:
-            return deterministic_plan(goal, plot_codes, tools, self._unavailable_reason)
-        try:
-            return self._gemini.plan(goal, plot_codes, tools)
-        except errors.ClientError as exc:
-            reason = "kuota Gemini habis" if exc.code == 429 else f"Gemini menolak permintaan (HTTP {exc.code})"
-        except errors.ServerError as exc:
-            reason = f"layanan Gemini sedang galat (HTTP {exc.code})"
-        except PlannerError as exc:
-            reason = f"jawaban Gemini tidak valid: {exc}"
-        except Exception as exc:
-            # Termasuk timeout dan putus jaringan. Pesan aslinya tidak dicatat karena bisa memuat URL.
-            reason = f"Gemini tidak bisa dihubungi ({type(exc).__name__})"
-        logger.warning("Planner Gemini tidak dipakai: %s. Beralih ke planner deterministik.", reason)
+        reason = self._unavailable_reason
+        for gemini in self._models:
+            try:
+                return gemini.plan(goal, plot_codes, tools)
+            except errors.ClientError as exc:
+                reason = "kuota Gemini habis" if exc.code == 429 else f"Gemini menolak permintaan (HTTP {exc.code})"
+            except errors.ServerError as exc:
+                reason = f"layanan Gemini sedang galat (HTTP {exc.code})"
+            except PlannerError as exc:
+                reason = f"jawaban Gemini tidak valid: {exc}"
+            except Exception as exc:
+                # Termasuk timeout dan putus jaringan. Pesan aslinya tidak dicatat karena bisa memuat URL.
+                reason = f"Gemini tidak bisa dihubungi ({type(exc).__name__})"
+            logger.warning("Planner %s tidak dipakai: %s.", gemini.model, reason)
         return deterministic_plan(goal, plot_codes, tools, reason)
 
 
-def create_planner(api_key: str, model: str, timeout_seconds: float) -> Planner:
-    if not api_key:
+def create_planner(api_key: str, models: str, timeout_seconds: float) -> Planner:
+    """models boleh berisi beberapa nama dipisah koma. Yang berikutnya dicoba bila yang pertama gagal."""
+    names = [name.strip() for name in models.split(",") if name.strip()]
+    if not api_key or not names:
         return Planner(None)
     client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=int(timeout_seconds * 1000)))
-    return Planner(GeminiPlanner(client, model))
+    first, *backups = [GeminiPlanner(client, name) for name in names]
+    return Planner(first, backups=backups)

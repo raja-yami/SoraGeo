@@ -1,6 +1,7 @@
 """Format error standar API (lihat bagian 5 docs/api-contract.md)."""
 
 import logging
+from http import HTTPStatus
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -11,6 +12,11 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
+
+HTTP_MESSAGES = {
+    404: "Alamat ini tidak ada di server.",
+    405: "Alamat ini tidak menerima jenis permintaan tersebut.",
+}
 
 
 class ApiError(Exception):
@@ -82,10 +88,13 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     def handle_http_exception(_: Request, exc: HTTPException) -> JSONResponse:
+        message = str(exc.detail)
+        if message == HTTPStatus(exc.status_code).phrase:  # Frasa bawaan, misalnya "Not Found".
+            message = HTTP_MESSAGES.get(exc.status_code, "Permintaan tidak bisa diproses.")
         return JSONResponse(
             status_code=exc.status_code,
             headers=exc.headers,
-            content={"error_code": f"HTTP_{exc.status_code}", "message": str(exc.detail), "detail": {}},
+            content={"error_code": f"HTTP_{exc.status_code}", "message": message, "detail": {}},
         )
 
     @app.exception_handler(RequestValidationError)
