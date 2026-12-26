@@ -14,6 +14,7 @@ Bahan untuk mengisi Surat Pernyataan Orisinalitas. Guidebook meminta alat dan ba
 | 25 Des 2026 | P4 | Claude Code (Claude) | `frontend/src/components/ApprovalGate1.tsx`, `backend/app/geo/repository.py`, `backend/app/agent/graph.py`, `backend/tests/seed_replica.py`, `docs/`, `.github/workflows/` | Menyambungkan dashboard ke agen asli, memberi tanda NDVI simulasi, pengujian, dan deploy | _isi_ |
 | 26 Des 2026 | P4 | Claude Code (Claude) | `backend/app/agent/planner.py`, `backend/app/config.py`, `backend/tests/test_agent_planner.py` | Menambah model Gemini cadangan dan mengganti model bawaan yang tidak menjawab | _isi_ |
 | 26 Des 2026 | P4 | Claude Code (Claude) | `db/seed.sql`, `backend/tests/`, `docs/`, `frontend/src/components/Dashboard.tsx` | Memberi tanda data contoh pada harga acuan yang semula tertulis dari PIHPS | _isi_ |
+| 26 Des 2026 | P4 | Claude Code (Claude) | Draf proposal, diagram di `docs/images/` (`arsitektur.png`, `alur.png`, `skema.png`), `docs/architecture.md`, `docs/demo-script.md` | Menulis draf, mencari dan memeriksa sumber pustaka, membuat diagram, dan menyusun skenario video | _isi_ |
 
 Guidebook mencontohkan AI untuk _brainstorming_, dokumentasi, _debugging_, dan _refactoring_. Menulis kode dan antarmuka tidak ada di daftar itu, jadi P4 sudah menanyakannya ke narahubung. Simpan jawabannya di sini: _isi tanggal dan isi jawaban_.
 

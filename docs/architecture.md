@@ -7,6 +7,16 @@ Dokumen ini merangkum alur kerja agentic **Sora (SoraGeo)** untuk kebutuhan prop
 
 > **Status:** Sesuai dengan `backend/app/agent/graph.py`.
 
+## Arsitektur sistem
+
+![Arsitektur sistem: dasbor dan halaman pembeli di Vercel, backend FastAPI di Railway, PostgreSQL dan PostGIS di Supabase](images/arsitektur.png)
+
+Gemini hanya memilih petak dan jenis pembeli. Tanggal panen, jumlah, harga, jarak, dan ongkos kirim dihitung oleh kode. Pengiriman penawaran berjalan setelah pengurus menyetujui Gate 1.
+
+## Alur kerja pengguna
+
+![Alur kerja pengurus, agen, dan pembeli](images/alur.png)
+
 ## Diagram Alur (LangGraph StateGraph + Dual HITL)
 
 ```mermaid
@@ -36,3 +46,17 @@ flowchart TD
 - **Uncertainty Guardrail:** Conditional edge mendeteksi petak dengan lebar *prediction interval* NDVI tinggi (mis. `BRB-BLK-11` noisy pada seed). Jika melewati ambang aman, agen otomatis memblokir penawaran, mengubah status menjadi `rejected_uncertainty`, dan menerbitkan tiket verifikasi lapangan (`action_required: "field_verification"`, kode `VER-...`) tanpa melanjutkan ke Approval Gate 1.
 - **Menunggu Pembeli:** Node `await_buyer_replies` memakai `interrupt()` sebagai jeda, bukan sebagai gerbang persetujuan. Webhook melanjutkannya dengan id interrupt itu, sehingga balasan pembeli tidak bisa terbaca sebagai persetujuan Gate 2. Pengiriman penawaran tidak didaftarkan sebagai tool Gemini.
 - **Dual Human-in-the-Loop:** Operator memvalidasi/mengedit estimasi & alokasi sebelum pengiriman penawaran (Gate 1, `POST /api/agent/runs/{run_id}/approve-gate-1`), lalu mengunci pesanan akhir setelah semua respon pembeli masuk melalui `POST /api/webhooks/buyer-reply` (Gate 2, `POST /api/agent/runs/{run_id}/approve-gate-2`).
+
+## Skema basis data
+
+![Skema basis data](images/skema.png)
+
+- Panah penuh adalah `FOREIGN KEY`. Panah putus-putus adalah hubungan yang dijaga oleh kode, belum oleh database.
+- Tabel `plots`, `ndvi_timeseries`, `buyers`, `market_prices`, dan `agent_runs` ada di `db/schema.sql`. Tabel `offer_rounds` dan `offers` ada di `db/offers.sql`.
+- Tabel `checkpoints` dibuat oleh `PostgresSaver` saat backend pertama kali dijalankan. Gambar ini tidak memuat semua kolom.
+
+## Batasan yang diketahui
+
+- NDVI masih data simulasi. Data Sentinel-2 asli belum masuk.
+- Model panen menganggap NDVI terus naik sampai hari panen. Daun bawang merah menguning dan rebah menjelang panen, jadi NDVI aslinya akan turun di akhir musim. Model perlu disesuaikan sebelum memakai data Sentinel-2.
+- Produktivitas per hektare, biaya angkut, dan kapasitas armada 1.000 kg masih asumsi.
