@@ -300,8 +300,9 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
         )}
 
         <p className="mt-9 mb-8 border-t border-slate-300 pt-4 text-sm text-slate-700">
-          Simulasi untuk Tech League 2026. Petak, nilai NDVI, permintaan
-          pembeli, dan kontaknya adalah data contoh, bukan transaksi asli.
+          Simulasi untuk Tech League 2026. Petak, nilai NDVI, harga acuan,
+          permintaan pembeli, dan kontaknya adalah data contoh, bukan transaksi
+          asli.
         </p>
       </main>
     </div>

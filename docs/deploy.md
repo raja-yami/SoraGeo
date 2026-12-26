@@ -31,13 +31,14 @@ Supabase menjeda proyek gratis yang seminggu sepi. `.github/workflows/uptime.yml
 
 ### Memperbarui data yang sudah terlanjur diisi
 
-Seed versi pertama menandai deret NDVI dari rumus sebagai `sentinel-2`. Jalankan ini sekali di SQL Editor **setelah backend versi terbaru dipakai semua orang**, lalu ulangi `init_db.py --seed` untuk membetulkan posisi petak:
+Seed versi pertama menandai deret NDVI dari rumus sebagai `sentinel-2` dan harga contoh sebagai PIHPS. Jalankan ini sekali di SQL Editor **setelah backend versi terbaru dipakai semua orang**, lalu ulangi `init_db.py --seed` untuk membetulkan posisi petak:
 
 ```sql
 UPDATE ndvi_timeseries SET source = 'simulasi' WHERE source = 'sentinel-2' AND obs_date <= '2026-12-20';
+UPDATE market_prices SET source = 'data contoh' WHERE source LIKE 'PIHPS%';
 ```
 
-Backend lama hanya membaca `sentinel-2`, jadi perkiraan panennya gagal kalau perintah ini dijalankan lebih dulu.
+Backend lama hanya membaca `sentinel-2`, jadi perkiraan panennya gagal kalau perintah pertama dijalankan lebih dulu.
 
 ## 2. Backend di Railway
 

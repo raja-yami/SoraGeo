@@ -45,7 +45,7 @@ MARKET_PRICE = {
     "region": "Brebes - Wanasari/Bulakamba",
     "reference_price_per_kg": 32000,
     "price_range": {"min": 29500, "max": 35000},
-    "source": "PIHPS / Panel Harga Pangan (Cached Snapshot)",
+    "source": "data contoh",
     "is_fallback_cache": True,
 }
 

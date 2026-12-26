@@ -97,10 +97,10 @@ ON CONFLICT (buyer_code) DO UPDATE SET
   contact_value      = EXCLUDED.contact_value,
   geom               = EXCLUDED.geom;
 
--- 3. Harga acuan pasar bawang_merah (snapshot cache PIHPS / Panel Harga Pangan; terbaru = mockMarketPrice)
+-- 3. Harga acuan bawang_merah: data contoh, bukan salinan PIHPS atau Panel Harga Pangan
 INSERT INTO market_prices (commodity, region, source, price_per_kg, price_min_per_kg, price_max_per_kg, is_fallback_cache, recorded_at)
 VALUES
-  ('bawang_merah', 'Brebes - Wanasari/Bulakamba', 'PIHPS / Panel Harga Pangan (Cached Snapshot)', 31200, 28800, 34200, true, '2026-12-17T08:00:00+07:00'),
-  ('bawang_merah', 'Brebes - Wanasari/Bulakamba', 'PIHPS / Panel Harga Pangan (Cached Snapshot)', 31600, 29000, 34500, true, '2026-12-20T08:00:00+07:00'),
-  ('bawang_merah', 'Brebes - Wanasari/Bulakamba', 'PIHPS / Panel Harga Pangan (Cached Snapshot)', 32000, 29500, 35000, true, '2026-12-24T08:00:00+07:00')
+  ('bawang_merah', 'Brebes - Wanasari/Bulakamba', 'data contoh', 31200, 28800, 34200, true, '2026-12-17T08:00:00+07:00'),
+  ('bawang_merah', 'Brebes - Wanasari/Bulakamba', 'data contoh', 31600, 29000, 34500, true, '2026-12-20T08:00:00+07:00'),
+  ('bawang_merah', 'Brebes - Wanasari/Bulakamba', 'data contoh', 32000, 29500, 35000, true, '2026-12-24T08:00:00+07:00')
 ON CONFLICT (commodity, source, recorded_at) DO NOTHING;

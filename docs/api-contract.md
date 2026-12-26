@@ -109,7 +109,7 @@ Mengambil harga pasar referensi terbaru (dengan *fallback cache* di PostgreSQL).
   "region": "Brebes - Wanasari/Bulakamba",
   "reference_price_per_kg": 32000,
   "price_range": { "min": 29500, "max": 35000 },
-  "source": "PIHPS / Panel Harga Pangan (data tersimpan)",
+  "source": "data contoh",
   "recorded_at": "2026-12-24T08:00:00+07:00",
   "is_fallback_cache": true
 }

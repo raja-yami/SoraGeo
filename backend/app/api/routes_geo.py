@@ -69,7 +69,7 @@ def list_buyers(
 def get_market_prices(
     request: Request, commodity: str = Query(default="bawang_merah", min_length=1, max_length=50)
 ) -> dict[str, Any]:
-    """Harga acuan terbaru dari tabel market_prices (snapshot cache PIHPS)."""
+    """Harga acuan terbaru dari tabel market_prices (sementara data contoh dari seed)."""
     row = GeoRepository(get_pool(request)).latest_market_price(commodity)
     if row is None:
         raise ApiError(
