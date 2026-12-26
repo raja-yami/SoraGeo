@@ -164,7 +164,7 @@ function PlotSummary({ plot }: { plot: PlotProperties }) {
         {plot.is_noisy_demo
           ? "Citranya banyak tertutup awan, jadi penawarannya bisa ditahan."
           : `Garis tegak adalah batas mendekati panen, NDVI ${formatDecimal(NDVI_HARVEST_THRESHOLD, 2)}.`}{" "}
-        Luas {formatDecimal(plot.area_ha, 2)} ha, citra{" "}
+        Luas {formatDecimal(plot.area_ha, 2)} ha, data{" "}
         {formatDate(plot.latest_obs_date)}.
       </p>
     </div>

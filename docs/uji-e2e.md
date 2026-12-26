@@ -23,7 +23,10 @@ Bagian manual, dari jendela penyamaran, sekali di laptop dan sekali di HP:
 | 9 | Muat ulang dashboard | Tetap di tahap yang sama |
 | 10 | Kunci pesanan | Kode `ORD-BRB-…` dan nilai yang sama dengan rincian sebelumnya |
 | 11 | Mulai penjualan baru, kirim, jawab satu saja, lalu tekan **Lanjut tanpa menunggu** | Pindah ke **Pesanan**, tautan yang belum dijawab tertutup |
-| 12 | Jalankan petak `BRB-BLK-11` | **Penawaran ditahan**, ada nomor tiket dan daftar cek lapangan, tidak ada tautan pembeli |
+| 12 | Di tahap **Pesanan**, hapus centang satu pembeli lalu kunci | Jumlah dan nilai turun, dan pembeli itu tidak ada di pesanan |
+| 13 | Jalankan petak `BRB-BLK-11` | **Penawaran ditahan**, ada nomor tiket dan daftar cek lapangan, tidak ada tautan pembeli |
+
+Kalau penjualan berhenti di tahap **Balasan** padahal semua pembeli sudah menjawab, ikuti [langkah pemulihannya](demo-script.md#kalau-macet-di-menunggu-balasan-pembeli).
 
 Sebelum push, pastikan tidak ada rahasia yang ikut:
 
@@ -40,3 +43,4 @@ Hasilnya harus kosong, kecuali alamat database lokal di CI dan `.env.example`.
 | 25 Des 2026 | Branch `p4-integrasi`, Railway + Supabase | pytest 122 lolos di PostGIS. Smoke test 4 dari 4. Langkah 1–12 dicoba otomatis lewat browser tanpa galat di konsol: 1–3, 5–7, 10, dan 12 di situs online, sisanya dan ukuran HP di server lokal |
 | 26 Des 2026 | Branch `p4-integrasi`, dengan Gemini dan Telegram | pytest 124 lolos di PostGIS. Di server online, tiga dari tiga run dipilih Gemini, dan tiga penawaran masuk ke Telegram |
 | 26 Des 2026, malam | `main` setelah PR #2, di https://sorageo.vercel.app | pytest 124 lolos di CI. Alur penuh lewat browser tanpa galat di konsol: agen sampai Gate 1 dalam 5,2 detik, tiga balasan pembeli diterima, pesanan terkunci, dan petak `BRB-BLK-11` ditahan. Tujuan tanpa petak: Gemini memanggil alat 14 kali dalam 7,25 detik. Penjualan yang menunggu pembeli tetap tersimpan setelah backend di-deploy ulang. `smoke_test.py` tidak dijalankan ulang |
+| 26 Des 2026, 21.52 | `main` `a575bd2` di https://sorageo.vercel.app, backend dari PR #2 | 16 dari 16 pemeriksaan lolos lewat browser, tanpa galat di konsol. Halaman pembeli dibuka di ukuran HP. Yang diuji: Gate 1, menunggu pembeli, satu pembeli dikeluarkan di Gate 2 (1.000 kg menjadi 650 kg, Rp22.044.000), lanjut tanpa menunggu, balasan telat ditolak, pembatalan, dan petak `BRB-BLK-11` ditahan. Proses latar yang terputus ditiru dengan menyimpan balasan terakhir langsung ke database, lalu dipulihkan lewat tombol **Lanjut tanpa menunggu**. Tautan Telegram mengarah ke sorageo.vercel.app. Diuji sebelum Dockerfile diubah untuk `--forwarded-allow-ips`, jadi ulangi setelah itu |

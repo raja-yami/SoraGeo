@@ -7,7 +7,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Sora, penjualan panen bawang merah Brebes",
   description:
-    "Perkirakan panen dari citra satelit, pilih pembeli, lalu setujui penawarannya sebelum dikirim.",
+    "Perkirakan tanggal panen bawang merah, pilih pembeli, lalu setujui penawarannya sebelum dikirim.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

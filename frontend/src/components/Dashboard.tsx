@@ -314,7 +314,7 @@ function Working() {
     <section role="status" aria-label="Agen sedang bekerja">
       <h2 className="text-2xl font-semibold">Agen sedang bekerja</h2>
       <p className="mt-2 text-slate-700">
-        Agen mengambil data citra, menghitung perkiraan panen, lalu mencocokkan
+        Agen mengambil data NDVI, menghitung perkiraan panen, lalu mencocokkan
         pembeli. Tetap di halaman ini sampai hasilnya muncul.
       </p>
       <div
