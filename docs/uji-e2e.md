@@ -38,3 +38,4 @@ Hasilnya harus kosong, kecuali alamat database lokal di CI dan `.env.example`.
 | Tanggal | Versi | Hasil |
 | --- | --- | --- |
 | 25 Des 2026 | Branch `p4-integrasi`, Railway + Supabase | pytest 122 lolos di PostGIS. Smoke test 4 dari 4. Langkah 1–12 dicoba otomatis lewat browser tanpa galat di konsol: 1–3, 5–7, 10, dan 12 di situs online, sisanya dan ukuran HP di server lokal |
+| 26 Des 2026 | Branch `p4-integrasi`, dengan Gemini dan Telegram | pytest 124 lolos di PostGIS. Di server online, tiga dari tiga run dipilih Gemini, dan tiga penawaran masuk ke Telegram |

@@ -15,8 +15,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     database_url: str = ""
     gemini_api_key: str = ""
-    # Model bisa diganti tanpa ubah kode. Bila model tidak tersedia, planner deterministik dipakai.
-    gemini_model: str = "gemini-4-hydrogen"
+    # Boleh lebih dari satu, dipisah koma, dicoba berurutan. Bila semuanya gagal, planner deterministik dipakai.
+    # Per 26 Des 2026 gemini-4-hydrogen tidak menjawab dalam 45 detik, jadi tidak dipakai.
+    gemini_model: str = "gemini-3.5-flash-lite,gemini-4-helium"
     gemini_timeout_seconds: float = 15
     osrm_base_url: str = "https://router.project-osrm.org"
 

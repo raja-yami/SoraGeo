@@ -27,8 +27,8 @@ Dibuat untuk Tech League 2026, cabang Software Development, GDGoC IPB.
 | Data petak, NDVI, pembeli, harga, dan endpoint `/api/geo/*` | Selesai. NDVI masih simulasi |
 | Penawaran, tautan pembeli, dan balasan | Selesai |
 | Dashboard dan halaman pembeli | Selesai, diuji dengan agen asli |
-| Gemini untuk memilih petak | Kode selesai, menunggu `GEMINI_API_KEY` di server. Tanpa kunci, petak dipilih oleh aturan biasa |
-| Notifikasi Telegram | Kode selesai, belum diaktifkan di server |
+| Gemini untuk memilih petak dan jenis pembeli | Selesai dan aktif di server. Kalau Gemini galat, petak dipilih oleh aturan biasa |
+| Notifikasi Telegram | Selesai dan aktif di server, semua pesan masuk ke chat demo tim |
 | Data NDVI Sentinel-2 asli | Belum, `scripts/ingest_ndvi.py` masih kosong |
 
 <!-- Perbarui tabel status setiap ada bagian yang selesai. Hapus bagian ini sebelum karya dikumpulkan. -->
@@ -69,7 +69,7 @@ Backend, salin `backend/.env.example` menjadi `backend/.env`:
 | --- | --- | --- |
 | `DATABASE_URL` | Ya | Alamat PostgreSQL. |
 | `GEMINI_API_KEY` | Tidak | Kunci dari Google AI Studio. Kosong berarti petak dipilih oleh aturan biasa, bukan Gemini. |
-| `GEMINI_MODEL` | Tidak | Model Gemini yang dipakai, bawaannya ada di `backend/.env.example`. |
+| `GEMINI_MODEL` | Tidak | Model Gemini, dipisah koma dan dicoba berurutan. Bawaannya ada di `backend/.env.example`. |
 | `AGENT_RUNS_PER_MINUTE` | Tidak | Batas menjalankan agen per alamat per menit, bawaannya 5. |
 | `FRONTEND_ORIGIN` | Ya | URL frontend. Boleh lebih dari satu, dipisah koma. Yang pertama dipakai di tautan pembeli. |
 | `OSRM_BASE_URL` | Tidak | Server rute. Bawaannya server publik OSRM. |

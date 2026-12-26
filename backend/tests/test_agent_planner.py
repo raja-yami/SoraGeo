@@ -174,3 +174,17 @@ def test_any_gemini_problem_falls_back_to_deterministic(turns, reason):
     assert plan.source == "deterministic"
     assert reason in plan.fallback_reason
     assert (plan.plot_code, plan.buyer_types) == ("BRB-WNS-01", ["restoran"])
+
+
+def test_backup_model_is_tried_before_the_deterministic_planner():
+    busy = FakeGemini(errors.ServerError(503, {"error": {"message": "penuh"}}))
+    backup = FakeGemini(model_turn((SUBMIT_PLAN, {"plot_code": "BRB-WNS-03", "buyer_types": []})))
+    planner = Planner(GeminiPlanner(busy, "utama"), backups=[GeminiPlanner(backup, "cadangan")])
+    plan = planner.plan("Siap panen kapan?", [], tools())
+    assert (plan.source, plan.plot_code) == ("gemini", "BRB-WNS-03")
+    assert [r["model"] for r in backup.requests] == ["cadangan"]
+
+
+def test_model_setting_accepts_a_comma_separated_list():
+    planner = create_planner("kunci-uji", "model-a, model-b", 15)
+    assert [gemini.model for gemini in planner._models] == ["model-a", "model-b"]
