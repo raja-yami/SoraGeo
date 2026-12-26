@@ -235,7 +235,7 @@ export interface ApproveGate1Response {
   status: RunStatus;
   offers_dispatched: number;
   offers: OfferLink[];
-  dispatched_at: string;
+  dispatched_at: string | null;
 }
 
 export type Gate2Decision = "confirm_order" | "cancel";
