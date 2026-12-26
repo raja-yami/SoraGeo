@@ -332,6 +332,8 @@ Keputusan Admin pada **Gate 1** (`Command(resume=...)` di LangGraph). Admin dapa
 }
 ```
 
+Kalau keputusannya `reject`, tidak ada penawaran yang dikirim: `offers` kosong, `buyer_portal_url` dan `dispatched_at` bernilai `null`.
+
 ---
 
 ### `POST /api/agent/runs/{run_id}/approve-gate-2`

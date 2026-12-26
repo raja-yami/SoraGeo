@@ -215,7 +215,7 @@ function buildPlotPopupContent(plot: PlotProperties): HTMLElement {
 
   const observed = document.createElement("div");
   observed.className = "text-slate-600";
-  observed.textContent = `Citra terakhir ${formatDate(plot.latest_obs_date)}`;
+  observed.textContent = `Data terakhir ${formatDate(plot.latest_obs_date)}`;
 
   container.append(title, location, statusBadge, metrics, observed);
   return container;

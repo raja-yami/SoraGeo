@@ -1,6 +1,8 @@
 # Sora (SoraGeo)
 
-Sora membantu koperasi bawang merah di Brebes menjual panen sebelum hari panennya tiba. Agen AI membaca kondisi petak dari citra satelit, memperkirakan tanggal dan jumlah panen, memilih pembeli di sekitar Brebes sampai Tegal, lalu mengirim penawaran setelah pengurus koperasi menyetujuinya.
+Sora membantu koperasi bawang merah di Brebes menjual panen sebelum hari panennya tiba. Agen AI membaca NDVI (indeks kehijauan tanaman) tiap petak, memperkirakan tanggal dan jumlah panen, memilih pembeli di sekitar Brebes sampai Tegal, lalu mengirim penawaran setelah pengurus koperasi menyetujuinya.
+
+Nilai NDVI di purwarupa ini masih simulasi, belum hasil baca satelit.
 
 Dibuat untuk Tech League 2026, cabang Software Development, GDGoC IPB.
 
@@ -131,12 +133,12 @@ Cara deploy ada di [docs/deploy.md](docs/deploy.md).
 3. Buka tautan tiap pembeli dari dashboard. Terima yang pertama dan tawar yang kedua.
 4. Kembali ke dashboard, periksa balasan, lalu kunci pesanan.
 
-**Petak dengan citra berawan**
+**Petak dengan data berawan**
 
 1. Pilih petak `BRB-BLK-11`, lalu tekan **Jalankan agen**.
 2. Agen menahan penawaran karena rentang tanggal panennya terlalu lebar, lalu menampilkan tiket dan daftar cek lapangan.
 
-![Penawaran ditahan karena citra berawan](docs/images/ditahan.png)
+![Penawaran ditahan karena data berawan](docs/images/ditahan.png)
 
 ## Akun demo
 
