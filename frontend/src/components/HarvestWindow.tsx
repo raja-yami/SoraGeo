@@ -1,12 +1,13 @@
 // Kalender jendela panen: seberapa lebar tanggal panen bisa meleset dibanding batas aman.
 // Skalanya sama untuk semua petak, jadi petak yang meragukan langsung terlihat lebih lebar.
-import { formatDate, formatDecimal } from "../lib/format";
+import { DAY_MS, daysUntil, formatDate, formatDecimal } from "../lib/format";
 import type { ForecastData } from "../types/contract";
 
 // Sama dengan ambang guardrail di backend. Ubah keduanya bersamaan.
 const SAFE_WINDOW_DAYS = 3;
 const MIN_DAYS_EACH_SIDE = 8;
-const DAY_MS = 86_400_000;
+// Pembeli punya waktu 72 jam untuk membalas (OFFER_TTL_HOURS di backend).
+const REPLY_DAYS = 3;
 
 export function HarvestWindow({ forecast }: { forecast: ForecastData }) {
   const margin = forecast.harvest_window_days;
@@ -45,6 +46,9 @@ export function HarvestWindow({ forecast }: { forecast: ForecastData }) {
           atau lebih lambat
         </span>
       </figcaption>
+      {forecast.is_reliable && (
+        <TimingNote daysLeft={daysUntil(forecast.harvest_date)} />
+      )}
 
       <div aria-hidden="true" className="mt-4">
         <div className="relative h-11">
@@ -90,5 +94,16 @@ export function HarvestWindow({ forecast }: { forecast: ForecastData }) {
         </div>
       </div>
     </figure>
+  );
+}
+
+function TimingNote({ daysLeft }: { daysLeft: number }) {
+  if (daysLeft >= REPLY_DAYS) return null;
+  return (
+    <p className="mt-3 rounded-md bg-amber-50 px-3 py-2.5 text-amber-900">
+      {daysLeft < 0
+        ? `Perkiraan tanggal panen ini sudah lewat ${-daysLeft} hari. Pastikan dulu bawangnya belum dipanen atau terjual.`
+        : `Panennya ${daysLeft === 0 ? "hari ini" : `tinggal ${daysLeft} hari lagi`}, sedangkan pembeli diberi waktu ${REPLY_DAYS} hari untuk membalas.`}
+    </p>
   );
 }

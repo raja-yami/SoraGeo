@@ -1,6 +1,7 @@
 // Format angka dan tanggal Indonesia. Zona waktu dipaku ke WIB supaya tenggat
 // yang dibaca pembeli tidak bergantung pada pengaturan perangkatnya.
 const TIME_ZONE = "Asia/Jakarta";
+export const DAY_MS = 86_400_000;
 
 export function formatRupiah(amount: number): string {
   return `Rp${Math.round(amount).toLocaleString("id-ID")}`;
@@ -17,6 +18,23 @@ export function formatDate(iso: string): string {
     year: "numeric",
     timeZone: TIME_ZONE,
   });
+}
+
+// "11 Jan", untuk tempat sempit seperti grafik.
+export function formatShortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+    timeZone: TIME_ZONE,
+  });
+}
+
+// Selisih hari kalender dari hari ini (WIB). Negatif berarti sudah lewat.
+export function daysUntil(isoDate: string): number {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: TIME_ZONE });
+  return Math.round(
+    (Date.parse(isoDate.slice(0, 10)) - Date.parse(today)) / DAY_MS,
+  );
 }
 
 export function formatDateTime(iso: string): string {

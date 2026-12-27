@@ -13,6 +13,7 @@ import type {
   GetBuyersParams,
   MarketPriceResponse,
   PlotFeatureCollection,
+  PlotNdviResponse,
   PublicOffer,
   RunOffersResponse,
 } from "../types/contract";
@@ -102,6 +103,10 @@ export function approveGate2(
 
 export function getPlots(): Promise<PlotFeatureCollection> {
   return request("/api/geo/plots");
+}
+
+export function getPlotNdvi(plotCode: string): Promise<PlotNdviResponse> {
+  return request(`/api/geo/plots/${encodeURIComponent(plotCode)}/ndvi`);
 }
 
 export function getBuyers(

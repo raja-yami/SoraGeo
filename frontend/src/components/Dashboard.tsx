@@ -37,6 +37,7 @@ import { TraceLogPanel } from "./TraceLogPanel";
 import { ErrorNote, secondaryButton } from "./ui";
 
 const POLL_INTERVAL_MS = 2000;
+const SLOW_AFTER_MS = 12_000;
 const DEFAULT_GOAL =
   "Kapan bawang merah ini siap panen, dan ke siapa sebaiknya dijual?";
 const NO_PLOTS: PlotFeatureCollection = {
@@ -52,6 +53,7 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
   const [plots, setPlots] = useState(NO_PLOTS);
   const [buyers, setBuyers] = useState(NO_BUYERS);
   const [price, setPrice] = useState<MarketPriceResponse | null>(null);
+  const [loadingMap, setLoadingMap] = useState(true);
   const [mapError, setMapError] = useState<string | null>(null);
 
   const [plotCode, setPlotCode] = useState<string | null>(null);
@@ -65,6 +67,7 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
 
   const loadMapData = useCallback(async () => {
     setMapError(null);
+    setLoadingMap(true);
     const [plotsResult, buyersResult, priceResult] = await Promise.allSettled([
       getPlots(),
       getBuyers(),
@@ -77,6 +80,7 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
       (result) => result.status === "rejected",
     );
     if (failed) setMapError(messageOf(failed.reason));
+    setLoadingMap(false);
   }, []);
 
   useEffect(() => {
@@ -229,7 +233,8 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
       <main
         ref={panelRef}
         tabIndex={-1}
-        className="grow scroll-pb-24 px-5 pt-5 outline-none lg:col-start-2 lg:row-start-2 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-slate-300"
+        // relative: teks sr-only di dalamnya ikut tergulung panel, bukan memanjangkan halaman.
+        className="relative grow scroll-pb-24 px-5 pt-5 outline-none lg:col-start-2 lg:row-start-2 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-slate-300"
       >
         {run && (
           <div className="mb-7">
@@ -283,6 +288,7 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
         ) : (
           <AgentInput
             plots={plots}
+            loadingPlots={loadingMap}
             price={price}
             goal={goal}
             onGoalChange={setGoal}
@@ -310,6 +316,11 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
 }
 
 function Working() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, []);
   return (
     <section role="status" aria-label="Agen sedang bekerja">
       <h2 className="text-2xl font-semibold">Agen sedang bekerja</h2>
@@ -317,6 +328,12 @@ function Working() {
         Agen mengambil data NDVI, menghitung perkiraan panen, lalu mencocokkan
         pembeli. Tetap di halaman ini sampai hasilnya muncul.
       </p>
+      {slow && (
+        <p className="mt-2 text-slate-700">
+          Lebih lama dari biasanya. Kalau Gemini atau layanan rute tidak
+          menjawab, agen lanjut dengan perhitungan cadangan.
+        </p>
+      )}
       <div
         aria-hidden="true"
         className="mt-6 space-y-3 motion-safe:animate-pulse"

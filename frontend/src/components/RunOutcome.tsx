@@ -7,6 +7,7 @@ import type {
   UncertaintyAlert,
 } from "../types/contract";
 import { HarvestWindow } from "./HarvestWindow";
+import { NdviChart } from "./NdviChart";
 import { Note, NoteRow, NoteTotal } from "./ui";
 
 interface RejectedOutcomeProps {
@@ -31,8 +32,12 @@ export function RejectedOutcome({ forecast, alert }: RejectedOutcomeProps) {
             {forecast.plot_name},{" "}
             <span className="whitespace-nowrap">{forecast.plot_code}</span>
           </p>
-          <div className="mt-5">
+          <div className="mt-5 space-y-6">
             <HarvestWindow forecast={forecast} />
+            <NdviChart
+              plotCode={forecast.plot_code}
+              expectedHarvestDate={forecast.harvest_date}
+            />
           </div>
         </>
       )}

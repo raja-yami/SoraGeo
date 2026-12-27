@@ -2,6 +2,7 @@
 
 import "maplibre-gl/dist/maplibre-gl.css";
 import type {
+  ExpressionSpecification,
   FilterSpecification,
   GeoJSONSource,
   Map as MapLibreMap,
@@ -13,7 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatDate, formatDecimal, formatKg, formatRupiah } from "../lib/format";
 import {
   BUYER_TYPE,
-  NDVI_HARVEST_THRESHOLD,
+  countPlotStatus,
   PLOT_STATUS,
   type PlotStatus,
   plotStatus,
@@ -138,6 +139,27 @@ function fitTo(map: MapLibreMap, points: LonLat[]): void {
   );
 }
 
+// Statusnya bergantung pada tanggal hari ini, jadi dihitung di sini, bukan di ekspresi MapLibre.
+function withStatus(plots: PlotFeatureCollection) {
+  return {
+    ...plots,
+    features: plots.features.map((feature) => ({
+      ...feature,
+      properties: {
+        ...feature.properties,
+        status: plotStatus(feature.properties),
+      },
+    })),
+  };
+}
+
+function statusColor(part: "fill" | "line"): ExpressionSpecification {
+  const colors = (Object.keys(PLOT_STATUS) as PlotStatus[]).flatMap(
+    (status) => [status, PLOT_STATUS[status][part]],
+  );
+  return ["match", ["get", "status"], ...colors, "#475569"] as unknown as ExpressionSpecification;
+}
+
 function groupByVillage(plots: PlotFeatureCollection): [string, PlotFeature[]][] {
   const groups = new Map<string, PlotFeature[]>();
   for (const feature of plots.features) {
@@ -209,6 +231,12 @@ function buildPlotPopupContent(plot: PlotProperties): HTMLElement {
   statusBadge.style.color = line;
   statusBadge.textContent = label;
 
+  const harvest = document.createElement("div");
+  harvest.className = "text-slate-700";
+  harvest.textContent = plot.est_harvest_date
+    ? `Perkiraan panen ${formatDate(plot.est_harvest_date)}`
+    : "Tanggal panen belum bisa dipastikan";
+
   const metrics = document.createElement("div");
   metrics.className = "pt-0.5 text-slate-700";
   metrics.textContent = `NDVI ${formatDecimal(plot.latest_ndvi, 2)}, luas ${formatDecimal(plot.area_ha, 2)} ha`;
@@ -217,7 +245,7 @@ function buildPlotPopupContent(plot: PlotProperties): HTMLElement {
   observed.className = "text-slate-600";
   observed.textContent = `Data terakhir ${formatDate(plot.latest_obs_date)}`;
 
-  container.append(title, location, statusBadge, metrics, observed);
+  container.append(title, location, statusBadge, harvest, metrics, observed);
   return container;
 }
 
@@ -235,11 +263,15 @@ function buildBuyerPopupContent(buyer: BuyerProperties): HTMLElement {
 
   const demand = document.createElement("div");
   demand.className = "text-slate-700";
-  demand.textContent = `Butuh ${formatKg(buyer.demand_kg_per_week)} per minggu`;
+  demand.textContent = buyer.demand_kg_per_week
+    ? `Butuh ${formatKg(buyer.demand_kg_per_week)} per minggu`
+    : "Kebutuhan mingguan belum diisi";
 
   const price = document.createElement("div");
   price.className = "font-medium text-slate-800";
-  price.textContent = `Harga tertinggi ${formatRupiah(buyer.max_price_per_kg)} per kg`;
+  price.textContent = buyer.max_price_per_kg
+    ? `Harga tertinggi ${formatRupiah(buyer.max_price_per_kg)} per kg`
+    : "Harga tertinggi belum diisi";
 
   container.append(title, category, demand, price);
   return container;
@@ -368,7 +400,7 @@ export function MapView({
 
         map.addSource(SOURCE_PLOTS, {
           type: "geojson",
-          data: plotsRef.current,
+          data: withStatus(plotsRef.current),
         });
         map.addSource(SOURCE_ROUTE, {
           type: "geojson",
@@ -379,26 +411,13 @@ export function MapView({
           data: buyersRef.current,
         });
 
-        // Layer poligon petak: merah (noisy/guardrail), kuning/oranye (mendekati panen), hijau (NDVI sehat)
         map.addLayer({
           id: LAYER_PLOTS_FILL,
           type: "fill",
           source: SOURCE_PLOTS,
           paint: {
-            "fill-color": [
-              "case",
-              ["boolean", ["get", "is_noisy_demo"], false],
-              PLOT_STATUS.cloudy.fill,
-              ["<", ["get", "latest_ndvi"], NDVI_HARVEST_THRESHOLD],
-              PLOT_STATUS.near_harvest.fill,
-              PLOT_STATUS.growing.fill,
-            ],
-            "fill-opacity": [
-              "case",
-              ["boolean", ["get", "is_noisy_demo"], false],
-              0.38,
-              0.42,
-            ],
+            "fill-color": statusColor("fill"),
+            "fill-opacity": 0.42,
           },
         });
 
@@ -408,12 +427,7 @@ export function MapView({
           source: SOURCE_PLOTS,
           filter: ["!", ["boolean", ["get", "is_noisy_demo"], false]],
           paint: {
-            "line-color": [
-              "case",
-              ["<", ["get", "latest_ndvi"], NDVI_HARVEST_THRESHOLD],
-              PLOT_STATUS.near_harvest.line,
-              PLOT_STATUS.growing.line,
-            ],
+            "line-color": statusColor("line"),
             "line-width": 1.8,
           },
         });
@@ -592,7 +606,7 @@ export function MapView({
       return;
     }
     const source = map.getSource(SOURCE_PLOTS) as GeoJSONSource | undefined;
-    source?.setData(plots);
+    source?.setData(withStatus(plots));
     // Kalau rute sudah tampil, kamera tetap di rute walau data petak baru selesai dimuat.
     if (plots.features.length === 0 || routeRef.current.features.length > 0) return;
     fitTo(
@@ -717,7 +731,7 @@ export function MapView({
       >
         <summary className="cursor-pointer font-semibold">Keterangan peta</summary>
         <ul className="mt-2 space-y-1">
-          {(Object.keys(PLOT_STATUS) as PlotStatus[]).map((status) => (
+          {countPlotStatus(plots).map(([status]) => (
             <li key={status} className="flex items-center gap-2">
               <span
                 className="h-3 w-4 rounded-xs border-2"
@@ -727,7 +741,7 @@ export function MapView({
                   backgroundColor: `${PLOT_STATUS[status].fill}80`,
                 }}
               />
-              Petak {PLOT_STATUS[status].label.toLowerCase()}
+              {PLOT_STATUS[status].label}
             </li>
           ))}
         </ul>
