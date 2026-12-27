@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.agent.buyer_flow import order_items
 from app.agent.graph import GATE_1, GATE_2
+from app.agent.planner import GoalRejected
 from app.agent.run_store import load_run, run_response, thread_config, thread_id_for, upsert_run
 from app.api.deps import get_pool
 from app.clock import now_wib
@@ -137,7 +138,11 @@ def create_run(payload: CreateRunRequest, request: Request) -> dict[str, Any]:
         "uncertainty_alert": None,
         "final_order": None,
     }
-    graph.invoke(initial, thread_config(run_id))
+    try:
+        graph.invoke(initial, thread_config(run_id))
+    except GoalRejected as exc:
+        graph.discard(run_id)
+        raise ApiError(422, "GOAL_REJECTED", str(exc), {"reason": exc.reason}) from None
     return run_response(graph.get_state(thread_config(run_id)).values)
 
 

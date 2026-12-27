@@ -194,6 +194,22 @@ def test_unknown_plot_and_run(app_client):
     assert (missing.status_code, missing.json()["error_code"]) == (404, "RUN_NOT_FOUND")
 
 
+@pytest.mark.parametrize(
+    ("goal", "reason"),
+    [("Buatkan puisi tentang hujan", "off_topic"), ("Jual cabai ke restoran", "other_commodity"), ("Jual BRB-WNS-99", "unknown_plot")],
+)
+def test_impossible_goal_is_explained_and_leaves_no_run(app_client, goal, reason):
+    def rows():
+        with app_client.app.state.pool.connection() as conn:
+            return [conn.execute(f"SELECT count(*) AS n FROM {t}").fetchone()["n"] for t in ("agent_runs", "checkpoints")]
+
+    before = rows()
+    response = app_client.post("/api/agent/runs", json={"goal": goal})
+    assert (response.status_code, response.json()["error_code"]) == (422, "GOAL_REJECTED")
+    assert response.json()["detail"] == {"reason": reason}
+    assert rows() == before
+
+
 def test_missing_agent_runs_row_is_rebuilt_from_checkpoint(app_client):
     run = start(app_client)
     with app_client.app.state.pool.connection() as conn:

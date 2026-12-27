@@ -7,10 +7,17 @@ import pytest
 from google.genai import errors, types
 from tests.seed_replica import PLOTS, FakeRepo
 
-from app.agent.planner import GeminiPlanner, Planner, create_planner, deterministic_plan
-from app.agent.tools import READ_ONLY_TOOLS, SUBMIT_PLAN, PlannerTools, tool_declarations
+from app.agent.planner import (
+    MIN_LEAD_DAYS,
+    GeminiPlanner,
+    GoalRejected,
+    Planner,
+    create_planner,
+    deterministic_plan,
+)
+from app.agent.tools import READ_ONLY_TOOLS, REJECT_GOAL, SUBMIT_PLAN, PlannerTools, tool_declarations
 
-TODAY = date(2026, 12, 25)
+TODAY = date(2026, 12, 28)
 NOISY = {"BRB-BLK-11", "BRB-BLK-12"}
 
 
@@ -53,9 +60,9 @@ def gemini_planner(*turns) -> tuple[Planner, FakeGemini]:
 # Batas tool
 
 
-def test_gemini_only_gets_read_only_tools_and_submit_plan():
+def test_gemini_only_gets_read_only_tools_and_two_ways_to_finish():
     names = {d.name for d in tool_declarations()}
-    assert names == {*READ_ONLY_TOOLS, SUBMIT_PLAN}
+    assert names == {*READ_ONLY_TOOLS, SUBMIT_PLAN, REJECT_GOAL}
     assert not any(word in name for name in names for word in ("dispatch", "offer", "send", "notify"))
 
 
@@ -98,13 +105,29 @@ def test_deterministic_picks_reliable_plot_nearest_to_harvest():
     t = tools()
     plan = deterministic_plan("Bawang merah kami siap panen kapan?", [], t, "uji")
     reliable = [c for c in PLOTS if t.forecast(c).is_reliable]
-    nearest = min(abs((t.forecast(c).harvest_date - TODAY).days) for c in reliable)
-    chosen = t.forecast(plan.plot_code)
-    assert plan.plot_code in reliable
-    assert abs((chosen.harvest_date - TODAY).days) == nearest
-    # Seed punya dua petak berjarak 2 hari (lewat dan akan datang); yang akan datang dipilih.
-    assert chosen.harvest_date >= TODAY
-    assert plan.plot_code not in NOISY
+    days = {c: (t.forecast(c).harvest_date - TODAY).days for c in reliable}
+    assert plan.plot_code in reliable and plan.plot_code not in NOISY
+    assert days[plan.plot_code] == min(d for d in days.values() if d >= MIN_LEAD_DAYS)
+    # BRB-WNS-05 panen 2 hari lagi, terlalu dekat untuk menunggu balasan pembeli.
+    assert days["BRB-WNS-05"] < MIN_LEAD_DAYS
+
+
+def test_deterministic_avoids_harvests_that_have_passed():
+    late = PlannerTools(FakeRepo(), osrm=None, today=date(2027, 1, 19))
+    chosen = late.forecast(deterministic_plan("Siap panen kapan?", [], late, "uji").plot_code)
+    assert chosen.harvest_date >= late.today
+
+
+@pytest.mark.parametrize(
+    ("goal", "allowed"),
+    [
+        ("Jual panen dari Desa Sawojajar", {"BRB-WNS-05", "BRB-WNS-06", "BRB-WNS-07", "BRB-WNS-08"}),
+        ("Kapan Petak Klampok Tengah panen?", {"BRB-WNS-03"}),
+        ("Tawarkan luwungragi barat", {"BRB-BLK-12"}),
+    ],
+)
+def test_deterministic_understands_plot_and_village_names(goal, allowed):
+    assert deterministic_plan(goal, [], tools(), "uji").plot_code in allowed
 
 
 def test_deterministic_never_auto_picks_a_noisy_plot_from_a_mixed_list():
@@ -118,6 +141,9 @@ def test_deterministic_never_auto_picks_a_noisy_plot_from_a_mixed_list():
         ("Jual ke restoran dan katering di Tegal", ["katering", "restoran"]),
         ("Tawarkan ke warung dan pasar induk", ["warung", "pasar"]),
         ("Jual dengan harga pasar terbaik", []),
+        ("Jual cepat, jangan ke pasar", ["warung", "katering", "restoran"]),
+        ("Jangan ke pasar induk, tawarkan ke warung", ["warung"]),
+        ("Jangan di bawah harga pasar", []),
     ],
 )
 def test_deterministic_buyer_types_from_goal(goal, expected):
@@ -174,6 +200,46 @@ def test_any_gemini_problem_falls_back_to_deterministic(turns, reason):
     assert plan.source == "deterministic"
     assert reason in plan.fallback_reason
     assert (plan.plot_code, plan.buyer_types) == ("BRB-WNS-01", ["restoran"])
+
+
+# Tujuan yang tidak bisa dikerjakan
+
+
+@pytest.mark.parametrize(
+    ("goal", "reason"),
+    [
+        ("Buatkan puisi tentang hujan", "off_topic"),
+        ("halo apa kabar", "off_topic"),
+        ("Jual cabai rawit ke restoran", "other_commodity"),
+        ("Cari pembeli bawang putih", "other_commodity"),
+        ("Jual panen petak BRB-WNS-99", "unknown_plot"),
+        ("Jual panen petak BRB-ABC-01", "unknown_plot"),
+    ],
+)
+def test_impossible_goals_are_rejected_without_calling_gemini(goal, reason):
+    planner, client = gemini_planner()
+    with pytest.raises(GoalRejected) as rejected:
+        planner.plan(goal, [], tools())
+    assert rejected.value.reason == reason
+    assert client.requests == []
+
+
+@pytest.mark.parametrize("goal", ["jual secepatnya", "kapan panen?", "Bawang merah dan cabai, jual ke warung", "brb-wns-01"])
+def test_short_but_clear_goals_are_accepted(goal):
+    assert Planner(None).plan(goal, [], tools()).plot_code in PLOTS
+
+
+def test_gemini_can_reject_a_goal():
+    planner, _ = gemini_planner(model_turn((REJECT_GOAL, {"reason": "unknown_plot"})))
+    with pytest.raises(GoalRejected, match="tidak ada di data koperasi"):
+        planner.plan("Jual panen dari Desa Larangan", [], tools())
+
+
+@pytest.mark.parametrize("args", [{"reason": "malas"}, {}, {"reason": "unknown_plot"}])
+def test_invalid_gemini_rejection_falls_back(args):
+    """Alasan karangan, atau menyebut petak yang dipilih operator tidak ada, tidak dipercaya."""
+    planner, _ = gemini_planner(model_turn((REJECT_GOAL, args)))
+    assert planner.plan("Jual ke restoran", ["BRB-WNS-01"], tools()).source == "deterministic"
 
 
 def test_backup_model_is_tried_before_the_deterministic_planner():

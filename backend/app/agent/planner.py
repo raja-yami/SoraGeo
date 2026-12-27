@@ -4,6 +4,9 @@ Gemini memakai function calling manual (tool baca-saja dari tools.py) dan mengak
 submit_plan. Pilihannya divalidasi terhadap database. Bila GEMINI_API_KEY kosong, kuota habis,
 Gemini galat, atau pilihannya tidak valid, planner deterministik dipakai supaya demo tetap jalan.
 Kedua planner tidak menghasilkan angka; angka dihitung node graf lewat app/quant.
+
+Tujuan yang tidak bisa dikerjakan (bukan soal panen, komoditas lain, petak yang tidak ada) ditolak
+dengan GoalRejected. Tanpa itu agen akan diam-diam memilih petak lain dan menawarkannya ke pembeli.
 """
 
 import logging
@@ -17,12 +20,12 @@ from google import genai
 from google.genai import errors, types
 
 from app.agent.prompts import PLANNER_SYSTEM_PROMPT, planner_user_prompt
-from app.agent.tools import SUBMIT_PLAN, PlannerTools, tool_declarations
+from app.agent.tools import REJECT_GOAL, SUBMIT_PLAN, PlannerTools, tool_declarations
 from app.geo.repository import BUYER_TYPES
 
 logger = logging.getLogger(__name__)
 
-PLOT_CODE_PATTERN = re.compile(r"\bBRB-(?:WNS|BLK)-\d{2}\b", re.IGNORECASE)
+PLOT_CODE_PATTERN = re.compile(r"\bBRB-[A-Z]{3}-\d{1,3}\b", re.IGNORECASE)
 # "harga pasar" bukan permintaan menjual ke pasar, jadi pasar butuh frasa yang lebih spesifik.
 BUYER_TYPE_PATTERNS = {
     "warung": re.compile(r"\bwarung", re.IGNORECASE),
@@ -30,6 +33,39 @@ BUYER_TYPE_PATTERNS = {
     "restoran": re.compile(r"\b(?:restoran|resto|rumah makan|RM)\b", re.IGNORECASE),
     "pasar": re.compile(r"\b(?:pasar induk|pasar tradisional|ke pasar|pedagang pasar)\b", re.IGNORECASE),
 }
+# "Jangan ke pasar" atau "selain warung", sampai tanda baca berikutnya.
+NEGATION_PATTERN = re.compile(r"\b(?:jangan|bukan|selain|kecuali|tanpa)\b[^.,;]*", re.IGNORECASE)
+PASAR_AS_PLACE = re.compile(r"(?<!harga )\bpasar\b", re.IGNORECASE)
+OTHER_COMMODITY_PATTERN = re.compile(
+    r"\b(bawang putih|bawang bombai|cabai|cabe|padi|gabah|beras|jagung|kedelai|kentang|tomat|tebu)\b",
+    re.IGNORECASE,
+)
+SHALLOT_PATTERN = re.compile(r"\bbawang merah|\bbrambang", re.IGNORECASE)
+# Cukup satu kata ini supaya tujuan dianggap soal panen atau penjualan.
+SALES_PATTERN = re.compile(
+    r"panen|jual|tawar|pembeli|pasar|petak|lahan|bawang|brambang|kirim|warung|katering|catering|resto|rumah makan|harga|untung|margin",
+    re.IGNORECASE,
+)
+# Agen baru mencari pembeli untuk panen yang masih cukup jauh, karena pembeli diberi waktu
+# sampai 72 jam untuk menjawab (OFFER_TTL_HOURS).
+MIN_LEAD_DAYS = 3
+
+RejectReason = Literal["off_topic", "other_commodity", "unknown_plot"]
+REJECT_MESSAGES: dict[RejectReason, str] = {
+    "off_topic": "Tujuan ini bukan soal panen atau penjualan bawang merah. "
+    "Contoh yang bisa dikerjakan: \"Jual panen dari Desa Klampok ke restoran di Tegal.\"",
+    "other_commodity": "Sora baru bisa menghitung panen bawang merah. Tulis ulang tujuannya untuk bawang merah.",
+    "unknown_plot": "Petak yang disebut di tujuan tidak ada di data koperasi. "
+    "Periksa kodenya, atau pilih petak dari daftar.",
+}
+
+
+class GoalRejected(ValueError):
+    """Tujuan tidak bisa dikerjakan. Pesannya aman ditampilkan ke pengguna."""
+
+    def __init__(self, reason: RejectReason) -> None:
+        super().__init__(REJECT_MESSAGES[reason])
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -55,23 +91,64 @@ class PlannerError(Exception):
 
 
 def deterministic_plan(goal: str, plot_codes: list[str], tools: PlannerTools, reason: str) -> Plan:
-    """Pilih petak tanpa LLM: petak yang diminta, kode di teks tujuan, atau petak andal terdekat panen."""
+    """Pilih petak tanpa LLM: petak yang diminta, yang disebut di teks tujuan, atau yang terdekat panen."""
     known = tools.plots_by_code()
     candidates = [c for c in plot_codes if c in known]
     if not candidates:
-        mentioned = dict.fromkeys(m.upper() for m in PLOT_CODE_PATTERN.findall(goal))
-        candidates = [c for c in mentioned if c in known]
-    if not candidates:
-        candidates = sorted(known)
+        candidates = _plots_in_goal(goal, known) or sorted(known)
     if not candidates:
         raise PlannerError("Belum ada petak di database.")
-    types_in_goal = [t for t, pattern in BUYER_TYPE_PATTERNS.items() if pattern.search(goal)]
     return Plan(
         plot_code=_nearest_harvest(candidates, tools),
-        buyer_types=types_in_goal,
+        buyer_types=_buyer_types_in_goal(goal),
         source="deterministic",
         fallback_reason=reason,
     )
+
+
+def _buyer_types_in_goal(goal: str) -> list[str]:
+    """Jenis pembeli yang diminta. Kosong berarti semua jenis."""
+    refused_text = " ".join(NEGATION_PATTERN.findall(goal))
+    refused = {t for t, pattern in BUYER_TYPE_PATTERNS.items() if pattern.search(refused_text)}
+    if PASAR_AS_PLACE.search(refused_text):
+        refused.add("pasar")
+    wanted_text = NEGATION_PATTERN.sub(" ", goal)
+    wanted = [t for t, pattern in BUYER_TYPE_PATTERNS.items() if pattern.search(wanted_text)]
+    if refused and not wanted:
+        wanted = list(BUYER_TYPE_PATTERNS)
+    return [t for t in wanted if t not in refused]
+
+
+def check_goal(goal: str, plot_codes: list[str], tools: PlannerTools) -> None:
+    """Tolak tujuan yang jelas tidak bisa dikerjakan, sebelum Gemini dipanggil.
+
+    Hanya menangkap kasus yang pasti. Kalimat yang lebih halus dinilai Gemini lewat reject_goal.
+    """
+    if OTHER_COMMODITY_PATTERN.search(goal) and not SHALLOT_PATTERN.search(goal):
+        raise GoalRejected("other_commodity")
+    if plot_codes:
+        return
+    known = tools.plots_by_code()
+    mentioned = {code.upper() for code in PLOT_CODE_PATTERN.findall(goal)}
+    if mentioned and not mentioned & known.keys():
+        raise GoalRejected("unknown_plot")
+    if not (mentioned or SALES_PATTERN.search(goal) or _plots_in_goal(goal, known)):
+        raise GoalRejected("off_topic")
+
+
+def _plots_in_goal(goal: str, known: dict[str, dict[str, Any]]) -> list[str]:
+    """Petak yang disebut lewat kode, nama (Klampok Utara), atau desanya, dari yang paling spesifik."""
+    mentioned = dict.fromkeys(m.upper() for m in PLOT_CODE_PATTERN.findall(goal))
+    if codes := [code for code in mentioned if code in known]:
+        return codes
+    text = goal.lower()
+    for name_of in (
+        lambda plot: plot["name"].lower().removeprefix("petak ").rstrip(" 0123456789"),
+        lambda plot: plot["village"].lower(),
+    ):
+        if matches := [code for code, plot in sorted(known.items()) if name_of(plot) in text]:
+            return matches
+    return []
 
 
 def _nearest_harvest(candidates: list[str], tools: PlannerTools) -> str:
@@ -80,10 +157,11 @@ def _nearest_harvest(candidates: list[str], tools: PlannerTools) -> str:
     forecasts = {code: tools.forecast(code) for code in candidates}
     reliable = [code for code, f in forecasts.items() if f is not None and f.is_reliable]
     if reliable:
-        # Jarak sama: dahulukan panen yang belum lewat, supaya penawaran tidak memuat tanggal lampau.
-        def key(code: str) -> tuple[int, bool, str]:
+        # Dahulukan panen terdekat yang masih memberi waktu pembeli menjawab. Panen yang sudah lewat
+        # dipilih paling akhir, supaya penawaran tidak memuat tanggal lampau.
+        def key(code: str) -> tuple[bool, bool, int, str]:
             days = (forecasts[code].harvest_date - tools.today).days
-            return abs(days), days < 0, code
+            return days < 0, days < MIN_LEAD_DAYS, abs(days), code
 
         return min(reliable, key=key)
     # Tidak ada yang andal: pilih yang paling sedikit ragu. Guardrail tetap akan memblokirnya.
@@ -124,6 +202,15 @@ class GeminiPlanner:
             calls = response.function_calls or []
             if not calls:
                 raise PlannerError("Gemini tidak memanggil tool")
+            rejection = next((c for c in calls if c.name == REJECT_GOAL), None)
+            if rejection is not None:
+                reason = (rejection.args or {}).get("reason")
+                if reason not in REJECT_MESSAGES:
+                    raise PlannerError("alasan penolakan Gemini tidak dikenal")
+                # Petak yang sudah dipilih operator di daftar tidak bisa disebut tidak ada.
+                if plot_codes and reason == "unknown_plot":
+                    raise PlannerError("Gemini menolak petak yang dipilih operator")
+                raise GoalRejected(reason)
             submit = next((c for c in calls if c.name == SUBMIT_PLAN), None)
             if submit is not None:
                 return self._validated(submit.args or {}, plot_codes, tools, [*called, SUBMIT_PLAN])
@@ -154,7 +241,7 @@ class GeminiPlanner:
 
 
 class Planner:
-    """Pintu masuk dari graf. Tidak pernah melempar galat karena Gemini."""
+    """Pintu masuk dari graf. Galat Gemini tidak pernah keluar, hanya GoalRejected."""
 
     def __init__(
         self,
@@ -170,10 +257,13 @@ class Planner:
         return bool(self._models)
 
     def plan(self, goal: str, plot_codes: list[str], tools: PlannerTools) -> Plan:
+        check_goal(goal, plot_codes, tools)
         reason = self._unavailable_reason
         for gemini in self._models:
             try:
                 return gemini.plan(goal, plot_codes, tools)
+            except GoalRejected:
+                raise
             except errors.ClientError as exc:
                 reason = "kuota Gemini habis" if exc.code == 429 else f"Gemini menolak permintaan (HTTP {exc.code})"
             except errors.ServerError as exc:
