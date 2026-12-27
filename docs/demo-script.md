@@ -1,6 +1,6 @@
 # Skenario Video Demo
 
-> **Status:** Alurnya sudah dicoba di https://sorageo.vercel.app pada 26 Desember 2026. Angkanya mengikuti data contoh di `db/seed.sql`. Durasi tiap bagian masih rencana, ukur lagi saat latihan.
+> **Status:** Alurnya sudah dicoba di https://sorageo.vercel.app pada 27 Desember 2026. Angkanya mengikuti data contoh di `db/seed.sql`. Durasi tiap bagian masih rencana, ukur lagi saat latihan.
 
 ## Aturan dari guidebook
 
@@ -25,10 +25,10 @@
 | 0:00–0:15 | Peta 12 petak dan titik pembeli | Harga bawang merah jatuh saat panen bersamaan. Sora mencari pembeli sebelum panen |
 | 0:15–0:35 | Petak **Biar agen yang memilih**, tujuan dibiarkan, tekan **Jalankan agen** | Pengurus menulis tujuan. Agen yang menentukan petaknya |
 | 0:35–1:00 | Buka **Log agen**, gulir pelan sampai habis | Gemini memanggil data petak, perkiraan panen, harga, dan pembeli. Angkanya dihitung oleh kode |
-| 1:00–1:25 | Tahap **Penawaran**: tanggal panen dan rentangnya, rute, ubah satu jumlah, lalu kirim | Persetujuan pertama. Belum ada pembeli yang dihubungi sebelum tombol ini ditekan |
-| 1:25–2:00 | **Buka halaman pembeli** satu per satu: terima, tawar harga, terima | Pembeli membalas dari tautannya sendiri tanpa akun |
+| 1:00–1:25 | Tahap **Penawaran**: tanggal panen dan rentangnya, grafik NDVI, rute, tekan **Ubah** pada satu pembeli, lalu kirim | Persetujuan pertama. Belum ada pembeli yang dihubungi sebelum tombol ini ditekan |
+| 1:25–2:00 | **Buka halaman pembeli** untuk dua pembeli: satu terima, satu tawar harga. Lalu **Lanjut tanpa menunggu** dan **Tutup dan lanjut** | Pembeli membalas dari tautannya sendiri tanpa akun. Penawaran yang tidak dijawab ditutup |
 | 2:00–2:20 | Tahap **Pesanan**: periksa balasan, tekan **Kunci pesanan**, kode `ORD-BRB-…` muncul | Persetujuan kedua. Pesanan baru sah setelah dikunci pengurus |
-| 2:20–2:45 | **Penjualan baru**, petak `BRB-BLK-11`, **Jalankan agen** | Data berawan membuat rentangnya ±8,7 hari, batasnya ±3 hari. Penawaran ditahan dan tiket cek lapangan dibuat |
+| 2:20–2:45 | **Penjualan baru**, petak `BRB-BLK-11`, **Jalankan agen** | Data berawan membuat rentangnya ±6,3 hari, batasnya ±3 hari. Penawaran ditahan dan tiket cek lapangan dibuat |
 
 Pilihan petak oleh Gemini bisa berbeda antar rekaman, jadi jangan menyebut kode petak di narasi sebelum hasilnya muncul. Kalau Gemini sedang galat, petak dipilih oleh aturan biasa dan log menuliskannya. Ulangi rekaman kalau itu terjadi.
 
@@ -36,15 +36,20 @@ Sebutkan di narasi atau teks layar bahwa NDVI, permintaan pembeli, dan harga mas
 
 ## Angka acuan untuk video, poster, dan proposal
 
-Angka ini dibaca dari aplikasi pada 26 Desember 2026. **Masih sementara**, karena akan berubah setelah model panen dan kapasitas armada direvisi. Perbarui tabel ini setelah P2 mengunci angkanya, lalu samakan ketiga materi dengan tabel ini.
+Dibaca dari aplikasi online pada 27 Desember 2026, setelah model panen, armada, dan data contoh diperbarui. Samakan ketiga materi dengan tabel ini. Angkanya hanya berubah kalau `db/seed.sql`, model, atau asumsi biaya diubah.
 
-| Yang disebut | Skenario 1, `BRB-WNS-01` | Skenario 2, `BRB-BLK-11` |
-| --- | --- | --- |
-| Rentang tanggal panen (95%) | 19 Januari 2027, ±1,6 hari | ±8,7 hari, batasnya ±3 hari |
-| Perkiraan hasil | 12.790 kg (10.570–15.000 kg) | Tidak ditawarkan |
-| Penawaran | 1.000 kg ke 3 dari 8 pembeli | 0 |
-| Nilai penawaran | Rp34.084.000 | 0 |
-| Ongkos kirim | Rp362.655 | 0 |
+| Yang disebut | `BRB-WNS-01` | `BRB-WNS-02` | `BRB-BLK-11` |
+| --- | --- | --- | --- |
+| Tanggal panen dan rentang 95% | 11 Januari 2027, ±1,5 hari | 3 Januari 2027, ±1 hari | 10 Januari 2027, ±6,3 hari. Batasnya ±3 hari |
+| Perkiraan hasil | 12.790 kg (10.320–15.260 kg) | 12.070 kg (9.740–14.400 kg) | Tidak ditawarkan |
+| Penawaran | 2.500 kg ke 8 pembeli | 2.500 kg ke 8 pembeli | 0 |
+| Nilai penawaran | Rp83.559.000 | Rp83.559.000 | 0 |
+| Ongkos kirim | Rp1.055.520 | Rp996.495 | 0 |
+| Rute | 60,2 km, 56 menit | 60,9 km, 57 menit | Tidak ada |
+
+Pakai `BRB-WNS-01` untuk poster dan proposal. Kalau agen yang memilih, hasilnya bergantung pada hari perekaman, karena agen mencari panen terdekat yang masih minimal 3 hari lagi. Pada 30 dan 31 Desember, petak itu seharusnya `BRB-WNS-02`.
+
+Rute dihitung server OSRM publik, jadi jarak dan ongkosnya bisa bergeser sedikit kalau data jalannya diperbarui.
 
 Data yang dipakai: 12 petak, 8 pembeli, 16 pengamatan NDVI simulasi per petak.
 

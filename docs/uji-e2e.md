@@ -13,8 +13,8 @@ Bagian manual, dari jendela penyamaran, sekali di laptop dan sekali di HP:
 | No. | Langkah | Yang harus terlihat |
 | --- | --- | --- |
 | 1 | Buka aplikasi | Peta, 12 petak, 8 pembeli, dan harga acuan tampil tanpa pesan galat |
-| 2 | Pilih `BRB-WNS-01`, tekan **Jalankan agen** | Tahap **Penawaran**, tanggal panen beserta rentangnya, daftar pembeli, dan rute di peta |
-| 3 | Kosongkan jumlah satu pembeli | Pembeli itu dilewati, jumlah dan ongkos kirim ikut turun |
+| 2 | Pilih `BRB-WNS-01`, tekan **Jalankan agen** | Tahap **Penawaran**, tanggal panen beserta rentangnya, grafik NDVI, daftar pembeli, dan rute di peta |
+| 3 | Tekan **Ubah** pada satu pembeli, lalu kosongkan jumlahnya | Pembeli itu dilewati, jumlah dan ongkos kirim ikut turun |
 | 4 | Isi jumlah melebihi hasil panen | Tombol kirim mati dan pesannya menyebut kelebihannya |
 | 5 | Kirim penawaran | Tahap **Balasan**, satu tautan untuk tiap pembeli |
 | 6 | Buka tautan pertama, terima | Halaman pembeli menampilkan jawabannya. Dashboard masih menunggu pembeli lain |
@@ -25,6 +25,7 @@ Bagian manual, dari jendela penyamaran, sekali di laptop dan sekali di HP:
 | 11 | Mulai penjualan baru, kirim, jawab satu saja, lalu tekan **Lanjut tanpa menunggu** | Pindah ke **Pesanan**, tautan yang belum dijawab tertutup |
 | 12 | Di tahap **Pesanan**, hapus centang satu pembeli lalu kunci | Jumlah dan nilai turun, dan pembeli itu tidak ada di pesanan |
 | 13 | Jalankan petak `BRB-BLK-11` | **Penawaran ditahan**, ada nomor tiket dan daftar cek lapangan, tidak ada tautan pembeli |
+| 14 | Tulis tujuan "Jual cabai rawit ke pasar", jalankan | Muncul alasan penolakan, dan tujuannya masih bisa diubah |
 
 Kalau penjualan berhenti di tahap **Balasan** padahal semua pembeli sudah menjawab, ikuti [langkah pemulihannya](demo-script.md#kalau-macet-di-menunggu-balasan-pembeli).
 
@@ -44,3 +45,6 @@ Hasilnya harus kosong, kecuali alamat database lokal di CI dan `.env.example`.
 | 26 Des 2026 | Branch `p4-integrasi`, dengan Gemini dan Telegram | pytest 124 lolos di PostGIS. Di server online, tiga dari tiga run dipilih Gemini, dan tiga penawaran masuk ke Telegram |
 | 26 Des 2026, malam | `main` setelah PR #2, di https://sorageo.vercel.app | pytest 124 lolos di CI. Alur penuh lewat browser tanpa galat di konsol: agen sampai Gate 1 dalam 5,2 detik, tiga balasan pembeli diterima, pesanan terkunci, dan petak `BRB-BLK-11` ditahan. Tujuan tanpa petak: Gemini memanggil alat 14 kali dalam 7,25 detik. Penjualan yang menunggu pembeli tetap tersimpan setelah backend di-deploy ulang. `smoke_test.py` tidak dijalankan ulang |
 | 26 Des 2026, 21.52 | `main` `a575bd2` di https://sorageo.vercel.app, backend dari PR #2 | 16 dari 16 pemeriksaan lolos lewat browser, tanpa galat di konsol. Halaman pembeli dibuka di ukuran HP. Yang diuji: Gate 1, menunggu pembeli, satu pembeli dikeluarkan di Gate 2 (1.000 kg menjadi 650 kg, Rp22.044.000), lanjut tanpa menunggu, balasan telat ditolak, pembatalan, dan petak `BRB-BLK-11` ditahan. Proses latar yang terputus ditiru dengan menyimpan balasan terakhir langsung ke database, lalu dipulihkan lewat tombol **Lanjut tanpa menunggu**. Tautan Telegram mengarah ke sorageo.vercel.app. Diuji sebelum Dockerfile diubah untuk `--forwarded-allow-ips`, jadi ulangi setelah itu |
+| 27 Des 2026, malam | `main` setelah PR #9, di https://sorageo.vercel.app, backend dan data contoh baru | 16 dari 17 pemeriksaan lolos lewat browser, dengan 8 pembeli dan halaman pembeli di ukuran HP. Yang gagal: 1 dari 24 pesan Telegram tidak terkirim karena koneksinya terputus. Diperbaiki di PR #10, lalu 8 dari 8 pesan masuk |
+| 27 Des 2026, malam | `main` setelah PR #10 | `smoke_test.py` 4 dari 4. Backend di-deploy ulang saat sebuah penjualan berhenti di Gate 1, lalu penjualan itu disetujui dan sampai terkunci. Log mencatat alamat IP publik pengguna, bukan lagi alamat proxy |
+| 27 Des 2026, malam | Backend lokal dengan layanan luar dimatikan | OSRM tidak terjangkau: jarak memakai Haversine, 22 detik. Kunci Gemini salah: petak dipilih aturan biasa, 8 detik. Keduanya tidak terjangkau: tetap sampai Gate 1, 47 detik |
