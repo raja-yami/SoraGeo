@@ -522,7 +522,7 @@
     },
     "properties": {
      "id": "22222222-2222-4222-8222-222222222201",
-     "osm_id": 891234501,
+     "osm_id": null,
      "name": "RM Sate Blengong & Katering Brebes (simulasi)",
      "buyer_type": "restoran",
      "city": "Brebes",
@@ -543,7 +543,7 @@
     },
     "properties": {
      "id": "22222222-2222-4222-8222-222222222202",
-     "osm_id": 891234502,
+     "osm_id": null,
      "name": "Katering Bahari Tegal (simulasi)",
      "buyer_type": "katering",
      "city": "Tegal",
@@ -564,7 +564,7 @@
     },
     "properties": {
      "id": "22222222-2222-4222-8222-222222222203",
-     "osm_id": 891234503,
+     "osm_id": null,
      "name": "Warung Makan Kupat Glabed Wanasari (simulasi)",
      "buyer_type": "warung",
      "city": "Brebes",
@@ -585,7 +585,7 @@
     },
     "properties": {
      "id": "22222222-2222-4222-8222-222222222204",
-     "osm_id": 891234504,
+     "osm_id": null,
      "name": "Pasar Induk Brebes (simulasi)",
      "buyer_type": "pasar",
      "city": "Brebes",
@@ -606,7 +606,7 @@
     },
     "properties": {
      "id": "22222222-2222-4222-8222-222222222205",
-     "osm_id": 891234505,
+     "osm_id": null,
      "name": "Warung Pantura Sumurpanggang (simulasi)",
      "buyer_type": "warung",
      "city": "Tegal",
@@ -627,7 +627,7 @@
     },
     "properties": {
      "id": "22222222-2222-4222-8222-222222222206",
-     "osm_id": 891234506,
+     "osm_id": null,
      "name": "RM Sari Bahari Alun-Alun Tegal (simulasi)",
      "buyer_type": "restoran",
      "city": "Tegal",
@@ -648,7 +648,7 @@
     },
     "properties": {
      "id": "22222222-2222-4222-8222-222222222207",
-     "osm_id": 891234507,
+     "osm_id": null,
      "name": "Katering Dapur Bulakamba (simulasi)",
      "buyer_type": "katering",
      "city": "Brebes",
@@ -669,7 +669,7 @@
     },
     "properties": {
      "id": "22222222-2222-4222-8222-222222222208",
-     "osm_id": 891234508,
+     "osm_id": null,
      "name": "Pasar Induk Trayeman Slawi (simulasi)",
      "buyer_type": "pasar",
      "city": "Slawi",

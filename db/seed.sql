@@ -77,17 +77,17 @@ JOIN plots p ON p.plot_code = l.plot_code
 CROSS JOIN generate_series(0, 15) AS i
 CROSS JOIN LATERAL (SELECT (l.age_days - (15 - i) * 5)::float8 AS age) AS a;
 
--- 2. Seed pembeli koridor Brebes-Tegal-Slawi (selaras mockBuyersGeoJson; dapat ditambah via backend/scripts/fetch_osm_buyers.py)
+-- 2. Seed pembeli koridor Brebes-Tegal-Slawi (simulasi, jadi osm_id kosong; calon pembeli asli diambil lewat backend/scripts/fetch_osm_buyers.py)
 INSERT INTO buyers (id, buyer_code, osm_id, name, buyer_type, city, address, demand_kg_per_week, max_price_per_kg, contact_channel, contact_value, geom)
 VALUES
-  ('22222222-2222-4222-8222-222222222201'::uuid, 'BYR-BRB-01', 891234501, 'RM Sate Blengong & Katering Brebes (simulasi)', 'restoran', 'Brebes', 'Brebes, Kabupaten Brebes, Jawa Tengah', 350, 34500, 'email', 'pengadaan@rmbrebes.demo', ST_SetSRID(ST_MakePoint(109.0421, -6.8732), 4326)),
-  ('22222222-2222-4222-8222-222222222202'::uuid, 'BYR-TGL-02', 891234502, 'Katering Bahari Tegal (simulasi)', 'katering', 'Tegal', 'Tegal, Jawa Tengah', 500, 34500, 'email', 'order@baharikatering.demo', ST_SetSRID(ST_MakePoint(109.1255, -6.8694), 4326)),
-  ('22222222-2222-4222-8222-222222222203'::uuid, 'BYR-BRB-03', 891234503, 'Warung Makan Kupat Glabed Wanasari (simulasi)', 'warung', 'Brebes', 'Wanasari, Kabupaten Brebes, Jawa Tengah', 120, 33500, 'whatsapp', '+6281200000103', ST_SetSRID(ST_MakePoint(109.0265, -6.8796), 4326)),
-  ('22222222-2222-4222-8222-222222222204'::uuid, 'BYR-BRB-04', 891234504, 'Pasar Induk Brebes (simulasi)', 'pasar', 'Brebes', 'Brebes, Kabupaten Brebes, Jawa Tengah', 800, 32800, 'webhook', 'pasar-brebes@sora.demo', ST_SetSRID(ST_MakePoint(109.0518, -6.8758), 4326)),
-  ('22222222-2222-4222-8222-222222222205'::uuid, 'BYR-TGL-05', 891234505, 'Warung Pantura Sumurpanggang (simulasi)', 'warung', 'Tegal', 'Sumurpanggang, Margadana, Tegal', 180, 33800, 'email', 'belanja@panturateagal.demo', ST_SetSRID(ST_MakePoint(109.1082, -6.8745), 4326)),
-  ('22222222-2222-4222-8222-222222222206'::uuid, 'BYR-TGL-06', 891234506, 'RM Sari Bahari Alun-Alun Tegal (simulasi)', 'restoran', 'Tegal', 'Alun-Alun Tegal, Jawa Tengah', 280, 34800, 'email', 'purchasing@saribahari.demo', ST_SetSRID(ST_MakePoint(109.1398, -6.8672), 4326)),
-  ('22222222-2222-4222-8222-222222222207'::uuid, 'BYR-BRB-07', 891234507, 'Katering Dapur Bulakamba (simulasi)', 'katering', 'Brebes', 'Bulakamba, Kabupaten Brebes, Jawa Tengah', 250, 34000, 'email', 'dapur@bulakambakatering.demo', ST_SetSRID(ST_MakePoint(108.9635, -6.8705), 4326)),
-  ('22222222-2222-4222-8222-222222222208'::uuid, 'BYR-SLW-08', 891234508, 'Pasar Induk Trayeman Slawi (simulasi)', 'pasar', 'Slawi', 'Trayeman, Slawi, Kabupaten Tegal', 600, 33200, 'webhook', 'slawi-market@sora.demo', ST_SetSRID(ST_MakePoint(109.1376, -6.9894), 4326))
+  ('22222222-2222-4222-8222-222222222201'::uuid, 'BYR-BRB-01', NULL, 'RM Sate Blengong & Katering Brebes (simulasi)', 'restoran', 'Brebes', 'Brebes, Kabupaten Brebes, Jawa Tengah', 350, 34500, 'email', 'pengadaan@rmbrebes.demo', ST_SetSRID(ST_MakePoint(109.0421, -6.8732), 4326)),
+  ('22222222-2222-4222-8222-222222222202'::uuid, 'BYR-TGL-02', NULL, 'Katering Bahari Tegal (simulasi)', 'katering', 'Tegal', 'Tegal, Jawa Tengah', 500, 34500, 'email', 'order@baharikatering.demo', ST_SetSRID(ST_MakePoint(109.1255, -6.8694), 4326)),
+  ('22222222-2222-4222-8222-222222222203'::uuid, 'BYR-BRB-03', NULL, 'Warung Makan Kupat Glabed Wanasari (simulasi)', 'warung', 'Brebes', 'Wanasari, Kabupaten Brebes, Jawa Tengah', 120, 33500, 'whatsapp', '+6281200000103', ST_SetSRID(ST_MakePoint(109.0265, -6.8796), 4326)),
+  ('22222222-2222-4222-8222-222222222204'::uuid, 'BYR-BRB-04', NULL, 'Pasar Induk Brebes (simulasi)', 'pasar', 'Brebes', 'Brebes, Kabupaten Brebes, Jawa Tengah', 800, 32800, 'webhook', 'pasar-brebes@sora.demo', ST_SetSRID(ST_MakePoint(109.0518, -6.8758), 4326)),
+  ('22222222-2222-4222-8222-222222222205'::uuid, 'BYR-TGL-05', NULL, 'Warung Pantura Sumurpanggang (simulasi)', 'warung', 'Tegal', 'Sumurpanggang, Margadana, Tegal', 180, 33800, 'email', 'belanja@panturateagal.demo', ST_SetSRID(ST_MakePoint(109.1082, -6.8745), 4326)),
+  ('22222222-2222-4222-8222-222222222206'::uuid, 'BYR-TGL-06', NULL, 'RM Sari Bahari Alun-Alun Tegal (simulasi)', 'restoran', 'Tegal', 'Alun-Alun Tegal, Jawa Tengah', 280, 34800, 'email', 'purchasing@saribahari.demo', ST_SetSRID(ST_MakePoint(109.1398, -6.8672), 4326)),
+  ('22222222-2222-4222-8222-222222222207'::uuid, 'BYR-BRB-07', NULL, 'Katering Dapur Bulakamba (simulasi)', 'katering', 'Brebes', 'Bulakamba, Kabupaten Brebes, Jawa Tengah', 250, 34000, 'email', 'dapur@bulakambakatering.demo', ST_SetSRID(ST_MakePoint(108.9635, -6.8705), 4326)),
+  ('22222222-2222-4222-8222-222222222208'::uuid, 'BYR-SLW-08', NULL, 'Pasar Induk Trayeman Slawi (simulasi)', 'pasar', 'Slawi', 'Trayeman, Slawi, Kabupaten Tegal', 600, 33200, 'webhook', 'slawi-market@sora.demo', ST_SetSRID(ST_MakePoint(109.1376, -6.9894), 4326))
 ON CONFLICT (buyer_code) DO UPDATE SET
   osm_id             = EXCLUDED.osm_id,
   name               = EXCLUDED.name,

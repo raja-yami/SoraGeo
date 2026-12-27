@@ -108,7 +108,7 @@ Mengambil titik pembeli OSM (warung, katering, restoran, pasar di koridor Brebes
       },
       "properties": {
         "id": "22222222-2222-4222-8222-222222222201",
-        "osm_id": 891234501,
+        "osm_id": null,
         "name": "RM Sate Blengong & Katering Brebes",
         "buyer_type": "restoran",
         "city": "Brebes",

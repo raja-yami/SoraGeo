@@ -39,7 +39,7 @@ HttpGet = Callable[..., httpx.Response]
 class LogisticsParams:
     """Asumsi biaya demo. Ganti dengan tarif angkutan koperasi bila sudah ada."""
 
-    capacity_kg: float = 1_000  # Satu pick-up per pengiriman.
+    capacity_kg: float = 2_500  # Satu truk ringan roda empat (CDE) per pengiriman.
     handling_cost_per_kg: float = 150  # Sortir, karung, bongkar muat.
     freight_cost_per_kg_km: float = 15
     # Penawaran sedikit di bawah harga maksimum pembeli supaya mudah diterima tanpa tawar.

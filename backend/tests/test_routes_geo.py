@@ -62,7 +62,7 @@ def test_buyers_match_contract(app_client):
         assert set(props) == BUYER_KEYS
         assert feature["geometry"] == {"type": "Point", "coordinates": [seed[props["id"]].lon, seed[props["id"]].lat]}
     first = next(f["properties"] for f in features if f["properties"]["id"].endswith("01"))
-    assert (first["demand_kg_per_week"], first["max_price_per_kg"], first["osm_id"]) == (350, 34500, 891234501)
+    assert (first["demand_kg_per_week"], first["max_price_per_kg"], first["osm_id"]) == (350, 34500, None)
 
 
 def test_buyers_radius_is_measured_from_the_pilot_center(app_client):
