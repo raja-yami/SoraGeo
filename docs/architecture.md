@@ -68,6 +68,16 @@ Jenis tanaman pada siklus itu belum dicek di lapangan. Lamanya cocok dengan bawa
 ### Keputusan data
 
 - **NDVI:** aplikasi lomba memakai deret simulasi. Ke-12 petak adalah contoh, jadi NDVI asli di titik itu bukan milik lahan yang dimaksud. `backend/scripts/ingest_ndvi.py` sudah bisa membaca Sentinel-2 asli dan sudah dicoba. Hasilnya baru dipakai agen kalau skripnya dijalankan dengan `--write` untuk petak koperasi sungguhan.
+- **Pembeli:** aplikasi lomba memakai 8 pembeli simulasi, jadi `osm_id`-nya kosong. `backend/scripts/fetch_osm_buyers.py` mengambil calon pembeli asli dari OpenStreetMap. Pada 27 Desember 2026 hasilnya 15 tempat di koridor Brebes–Tegal–Slawi: 11 restoran dan 4 pasar. OpenStreetMap tidak memuat kebutuhan, harga, dan kontak. Kolom itu dibiarkan kosong, sehingga agen melewati tempat tersebut dan tidak ada penawaran yang terkirim ke usaha sungguhan tanpa izin mereka.
+
+## Alokasi dan armada
+
+Kode ada di `backend/app/quant/optimizer.py`.
+
+1. Program linear memilih jumlah untuk tiap pembeli supaya pendapatan setelah ongkos kirim paling besar.
+2. Jumlahnya dibatasi tiga hal: batas bawah perkiraan hasil panen, permintaan mingguan tiap pembeli, dan muatan satu kendaraan.
+3. Muatannya 2.500 kg, yaitu satu truk ringan roda empat (Colt Diesel engkel). Truk jenis ini membawa [2–3 ton](https://auto2000.co.id/berita-dan-tips/truk-engkel). Dengan data contoh, satu kali kirim mengangkut sekitar 20% hasil panen satu petak dan bisa melayani ke-8 pembeli.
+4. Sisa panen dijual di pengiriman berikutnya. Aplikasi baru menyusun satu pengiriman untuk satu petak.
 
 ## Skema basis data
 
@@ -82,4 +92,5 @@ Jenis tanaman pada siklus itu belum dicek di lapangan. Lamanya cocok dengan bawa
 - Deret NDVI ke-12 petak masih simulasi, dibuat dengan bentuk kurva yang sama dengan modelnya. Jadi hasil di aplikasi menunjukkan cara kerjanya, bukan ketepatannya.
 - Interval tanggal panen hanya memuat ketidakpastian letak kurva. Umur panen dianggap 60 HST untuk semua petak, padahal di lapangan berkisar 55–65 HST.
 - Model sudah diuji balik pada 1.200 siklus tanam pendek di citra Sentinel-2 asli, satu piksel per siklus. Lima hari sebelum panen, perkiraannya rata-rata meleset 4,8 hari, dan interval 95% baru memuat 68% kejadian. Hari panen di uji ini ditaksir dari penurunan NDVI, bukan catatan petani. Karena itu model perlu dikalibrasi dengan catatan tanam dan panen koperasi sebelum dipakai untuk data asli.
-- Produktivitas per hektare, biaya angkut, dan kapasitas armada 1.000 kg masih asumsi.
+- Biaya angkut (Rp150 per kg ditambah Rp15 per kg per km) dan satu truk 2.500 kg per pengiriman masih asumsi. Produktivitas memakai rata-rata Jawa Tengah, bukan catatan petaknya.
+- Harga acuan masih data contoh, belum diambil dari PIHPS atau Panel Harga Pangan.

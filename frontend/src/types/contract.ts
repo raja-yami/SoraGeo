@@ -75,7 +75,7 @@ export type BuyerType = "warung" | "katering" | "restoran" | "pasar";
 
 export interface BuyerProperties {
   id: string;
-  osm_id: number;
+  osm_id: number | null;
   name: string;
   buyer_type: BuyerType;
   city: string;
