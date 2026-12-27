@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, continueToGate2, getRunOffers } from "../lib/api";
 import { formatKg, formatRupiah } from "../lib/format";
 import type { RunOffer, RunOffersResponse } from "../types/contract";
-import { ConfirmAction, ErrorNote } from "./ui";
+import { ActionBar, ConfirmAction, ErrorNote } from "./ui";
 
 const POLL_INTERVAL_MS = 3000;
 
@@ -113,7 +113,7 @@ export function BuyerOffersPanel({
       )}
 
       {data.can_continue && (
-        <div className="mt-5">
+        <ActionBar>
           <ConfirmAction
             open={confirming}
             onOpenChange={setConfirming}
@@ -128,7 +128,7 @@ export function BuyerOffersPanel({
             busy={continuing}
             onConfirm={continueRun}
           />
-        </div>
+        </ActionBar>
       )}
     </section>
   );

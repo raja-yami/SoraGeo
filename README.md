@@ -14,26 +14,14 @@ Dibuat untuk Tech League 2026, cabang Software Development, GDGoC IPB.
 
 ## Fitur utama
 
-- **Perkiraan panen dengan rentang ketidakpastian.** Tanggal dan jumlah panen selalu tampil bersama batas melesetnya.
+- **Perkiraan panen dengan rentang ketidakpastian.** Tanggal dan jumlah panen selalu tampil bersama batas melesetnya, dan grafik NDVI memperlihatkan asalnya.
+- **Tujuan ditulis dengan bahasa sehari-hari.** Misalnya "Jual panen dari Sawojajar, jangan ke pasar". Tujuan di luar penjualan bawang merah ditolak dengan penjelasan.
 - **Penawaran ditahan saat datanya meragukan.** Kalau perkiraan bisa meleset lebih dari 3 hari, agen berhenti dan membuat tiket cek lapangan. Tidak ada pembeli yang dihubungi.
 - **Dua persetujuan manusia.** Pengurus menyetujui (dan bisa mengubah) penawaran sebelum dikirim, lalu memeriksa balasan sebelum pesanan dikunci.
 - **Halaman balasan untuk pembeli.** Setiap pembeli mendapat tautan sendiri untuk menerima, menawar, atau menolak tanpa membuat akun.
 - **Log agen.** Setiap langkah agen tercatat dan terlihat di dashboard.
 
-### Status pengerjaan
-
-| Bagian | Status |
-| --- | --- |
-| Graf agen, dua persetujuan, dan endpoint `/api/agent/runs` | Selesai, diuji dengan PostgreSQL + PostGIS |
-| Perkiraan panen, alokasi pembeli, dan rute kirim | Selesai. Produktivitas dan biaya angkut masih asumsi demo |
-| Data petak, NDVI, pembeli, harga, dan endpoint `/api/geo/*` | Selesai. NDVI masih simulasi |
-| Penawaran, tautan pembeli, dan balasan | Selesai |
-| Dashboard dan halaman pembeli | Selesai, diuji dengan agen asli |
-| Gemini untuk memilih petak dan jenis pembeli | Selesai dan aktif di server. Kalau Gemini galat, petak dipilih oleh aturan biasa |
-| Notifikasi Telegram | Selesai dan aktif di server, semua pesan masuk ke chat demo tim |
-| Data NDVI Sentinel-2 asli | Skripnya jalan (`scripts/ingest_ndvi.py`), tetapi aplikasi sengaja memakai simulasi karena petaknya contoh |
-
-<!-- Perbarui tabel status setiap ada bagian yang selesai. Hapus bagian ini sebelum karya dikumpulkan. -->
+Data yang masih contoh dan batas ketelitian modelnya ditulis di [Batasan yang diketahui](docs/architecture.md#batasan-yang-diketahui).
 
 ## Teknologi
 
@@ -129,9 +117,10 @@ Cara deploy ada di [docs/deploy.md](docs/deploy.md).
 **Petak dengan data jelas**
 
 1. Pilih petak `BRB-WNS-01`, lalu tekan **Jalankan agen**.
-2. Periksa perkiraan panen, ubah jumlah atau harga bila perlu, lalu kirim ke pembeli.
+2. Periksa perkiraan panen. Tekan **Ubah** di baris pembeli kalau jumlah atau harganya mau diganti, lalu kirim.
 3. Buka tautan tiap pembeli dari dashboard. Terima yang pertama dan tawar yang kedua.
-4. Kembali ke dashboard, periksa balasan, lalu kunci pesanan.
+4. Kembali ke dashboard dan tekan **Lanjut tanpa menunggu**. Kalau semua pembeli sudah menjawab, tahapnya pindah sendiri.
+5. Periksa balasan, lalu kunci pesanan.
 
 **Petak dengan data berawan**
 
@@ -148,10 +137,10 @@ Tidak perlu login. Buka aplikasi lalu ikuti contoh di atas. Untuk mencoba peran 
 
 | Peran | Anggota | Tanggung jawab |
 | --- | --- | --- |
-| P1, AI & Orchestration | _nama_ | LangGraph, Gemini, guardrail, dua gerbang persetujuan |
-| P2, Geospatial & Quant | _nama_ | PostGIS, NDVI, perkiraan panen, alokasi dan rute |
-| P3, Frontend & Map | _nama_ | Dashboard dan peta |
-| P4, Integration, DevOps & Deliverables | _nama_ | Penawaran, halaman pembeli, deploy, pengujian, dokumen |
+| P1, AI & Orchestration | [Haikal](https://github.com/Haikal7090) | LangGraph, Gemini, guardrail, dua gerbang persetujuan |
+| P2, Geospatial & Quant | Fauzan | PostGIS, NDVI, perkiraan panen, alokasi dan rute |
+| P3, Frontend & Map | [Kresna](https://github.com/raja-yami) | Dashboard dan peta |
+| P4, Integration, DevOps & Deliverables | [Reyvan](https://github.com/ReyvanDev) | Penawaran, halaman pembeli, deploy, pengujian, dokumen |
 
 ## Lisensi dan sumber
 
