@@ -87,9 +87,30 @@ def test_noisy_plot_is_rejected_before_gate_1(graph, code):
     alert = values["uncertainty_alert"]
     assert alert["action_required"] == "field_verification"
     assert alert["ticket_code"] == f"VER-20261225-0{code[-2:]}"
-    assert f"±{values['forecast']['harvest_window_days']} hari" in alert["reason"]
+    assert f"±{values['forecast']['harvest_window_days']:g} hari".replace(".", ",") in alert["reason"]
     assert "derau awan" in alert["reason"]
     assert snapshot.next == () and not snapshot.tasks
+
+
+def test_young_crop_is_blocked_with_its_own_reason():
+    """Interval lebar karena tanaman masih muda bukan salah awan, dan alasannya harus berkata begitu."""
+
+    class YoungCrop(FakeRepo):
+        def ndvi_observations(self, code):
+            return ndvi_series(code)[:-4]  # Berhenti 20 hari lebih awal, saat BRB-WNS-01 berumur 24 hari.
+
+    graph = build_agent_graph(
+        repo=YoungCrop(),
+        buyer_flow=NoOffers(None, TelegramNotifier("", "", ""), 72),
+        planner=Planner(None),
+        osrm=None,
+        checkpointer=InMemorySaver(),
+        clock=lambda: NOW,
+    )
+    values = start(graph, ["BRB-WNS-01"])[0].values
+    assert values["status"] == "rejected_uncertainty"
+    assert "hari setelah tanam" in values["uncertainty_alert"]["reason"]
+    assert "awan" not in values["uncertainty_alert"]["reason"]
 
 
 def test_plot_named_in_goal_text_is_used(graph):

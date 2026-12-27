@@ -47,6 +47,28 @@ flowchart TD
 - **Menunggu Pembeli:** Node `await_buyer_replies` memakai `interrupt()` sebagai jeda, bukan sebagai gerbang persetujuan. Webhook melanjutkannya dengan id interrupt itu, sehingga balasan pembeli tidak bisa terbaca sebagai persetujuan Gate 2. Pengiriman penawaran tidak didaftarkan sebagai tool Gemini.
 - **Dual Human-in-the-Loop:** Operator memvalidasi/mengedit estimasi & alokasi sebelum pengiriman penawaran (Gate 1, `POST /api/agent/runs/{run_id}/approve-gate-1`), lalu mengunci pesanan akhir setelah semua respon pembeli masuk melalui `POST /api/webhooks/buyer-reply` (Gate 2, `POST /api/agent/runs/{run_id}/approve-gate-2`).
 
+## Model perkiraan panen
+
+Kode ada di `backend/app/quant/ndvi_forecast.py`.
+
+1. NDVI bawang merah naik di fase vegetatif, mendatar saat umbi terbentuk, lalu turun ketika daun menguning dan rebah. Bentuk itu ditulis sebagai kurva *double logistic*.
+2. Untuk tiap petak, `scipy.optimize.curve_fit` mencari dua angka: tanggal panen dan tinggi kurva. Pengamatan berawan diberi bobot seperempat.
+3. Interval 95% dihitung dari kovarians hasil fit. Kalau setengah lebarnya lebih dari 3 hari, penawaran ditahan.
+4. Tanaman yang masih muda otomatis punya interval lebar, karena bagian kurva yang terlihat baru sedikit. Alasannya ditulis berbeda dari petak yang berawan.
+
+| Parameter | Nilai | Sumber |
+| --- | --- | --- |
+| Umur panen | 60 HST | Bima Brebes, [J. Hort. Indonesia 16(3):174–180](https://doi.org/10.29244/jhi.16.3.174-180) |
+| Fase tumbuh | vegetatif 21–35, umbi 36–50, pematangan 51–60 HST | [BPTP Kalimantan Barat, 2019](https://repository.pertanian.go.id/bitstreams/87d003ba-07d1-40a0-a07d-8d4487276930/download) |
+| Bentuk kurva | lebar sisi naik 5,9 hari, sisi turun 5,0 hari, jarak antartitik tengah 29 hari | Median 5.584 siklus tanam pendek di citra Sentinel-2 Wanasari–Bulakamba, Juni–Oktober 2026 (`backend/scripts/calibrate_ndvi_template.py`) |
+| Produktivitas | 10.230 kg/ha | Rata-rata Jawa Tengah 2023, BPS |
+
+Jenis tanaman pada siklus itu belum dicek di lapangan. Lamanya cocok dengan bawang merah dan jauh lebih pendek dari padi.
+
+### Keputusan data
+
+- **NDVI:** aplikasi lomba memakai deret simulasi. Ke-12 petak adalah contoh, jadi NDVI asli di titik itu bukan milik lahan yang dimaksud. `backend/scripts/ingest_ndvi.py` sudah bisa membaca Sentinel-2 asli dan sudah dicoba. Hasilnya baru dipakai agen kalau skripnya dijalankan dengan `--write` untuk petak koperasi sungguhan.
+
 ## Skema basis data
 
 ![Skema basis data](images/skema.png)
@@ -57,6 +79,7 @@ flowchart TD
 
 ## Batasan yang diketahui
 
-- NDVI masih data simulasi. Data Sentinel-2 asli belum masuk.
-- Model panen menganggap NDVI terus naik sampai hari panen. Daun bawang merah menguning dan rebah menjelang panen, jadi NDVI aslinya akan turun di akhir musim. Model perlu disesuaikan sebelum memakai data Sentinel-2.
+- Deret NDVI ke-12 petak masih simulasi, dibuat dengan bentuk kurva yang sama dengan modelnya. Jadi hasil di aplikasi menunjukkan cara kerjanya, bukan ketepatannya.
+- Interval tanggal panen hanya memuat ketidakpastian letak kurva. Umur panen dianggap 60 HST untuk semua petak, padahal di lapangan berkisar 55–65 HST.
+- Model sudah diuji balik pada 1.200 siklus tanam pendek di citra Sentinel-2 asli, satu piksel per siklus. Lima hari sebelum panen, perkiraannya rata-rata meleset 4,8 hari, dan interval 95% baru memuat 68% kejadian. Hari panen di uji ini ditaksir dari penurunan NDVI, bukan catatan petani. Karena itu model perlu dikalibrasi dengan catatan tanam dan panen koperasi sebelum dipakai untuk data asli.
 - Produktivitas per hektare, biaya angkut, dan kapasitas armada 1.000 kg masih asumsi.

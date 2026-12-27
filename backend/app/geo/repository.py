@@ -49,19 +49,31 @@ class GeoRepository:
         return {row["plot_code"] for row in rows}
 
     def ndvi_observations(self, code: str) -> list[NdviObservation]:
+        return self.ndvi_by_plot([code]).get(code, [])
+
+    def ndvi_by_plot(self, codes: list[str] | None = None) -> dict[str, list[NdviObservation]]:
         """Satu sumber per petak: Sentinel-2 bila sudah ada, selain itu deret simulasi dari seed."""
         with self._pool.connection() as conn:
             rows = conn.execute(
                 """
-                SELECT obs_date, ndvi::float8 AS ndvi, quality_flag, source FROM ndvi_timeseries
-                WHERE plot_code = %(code)s AND source = (
-                    SELECT source FROM ndvi_timeseries WHERE plot_code = %(code)s
-                    ORDER BY (source = 'sentinel-2') DESC, source LIMIT 1)
-                ORDER BY obs_date
+                SELECT plot_code, obs_date, ndvi::float8 AS ndvi, quality_flag, source
+                FROM (
+                    SELECT *, DENSE_RANK() OVER (
+                        PARTITION BY plot_code ORDER BY (source = 'sentinel-2') DESC, source) AS source_rank
+                    FROM ndvi_timeseries
+                    WHERE %(codes)s::text[] IS NULL OR plot_code = ANY(%(codes)s::text[])
+                ) ranked
+                WHERE source_rank = 1
+                ORDER BY plot_code, obs_date
                 """,
-                {"code": code},
+                {"codes": codes},
             ).fetchall()
-        return [NdviObservation(r["obs_date"], r["ndvi"], r["quality_flag"], r["source"]) for r in rows]
+        series: dict[str, list[NdviObservation]] = {}
+        for r in rows:
+            series.setdefault(r["plot_code"], []).append(
+                NdviObservation(r["obs_date"], r["ndvi"], r["quality_flag"], r["source"])
+            )
+        return series
 
     def buyer_rows(
         self, buyer_types: list[str] | None = None, radius_km: float | None = None
