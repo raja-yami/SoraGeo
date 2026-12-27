@@ -32,12 +32,24 @@ from app.db import create_checkpointer
 from app.geo.repository import GeoRepository
 from app.offers.notifier import TelegramNotifier
 from app.quant import optimizer
-from app.quant.ndvi_forecast import UNCERTAINTY_THRESHOLD_DAYS, InsufficientNdviData, NdviObservation, forecast_harvest
+from app.quant.ndvi_forecast import (
+    CROPS,
+    UNCERTAINTY_THRESHOLD_DAYS,
+    InsufficientNdviData,
+    NdviObservation,
+    forecast_harvest,
+)
 
 GATE_1 = "gate_1"
 GATE_2 = "gate_2"
 # Di atas proporsi ini, penyebab interval lebar ditulis sebagai derau awan.
 CLOUDY_CAUSE_FRACTION = 0.3
+# Sebelum umur ini NDVI baru mulai naik, jadi tanggal panennya memang belum bisa dipastikan.
+YOUNG_CROP_DAYS = 35
+MONTHS = (
+    "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+    "Juli", "Agustus", "September", "Oktober", "November", "Desember",
+)
 
 
 class AgentNodes:
@@ -113,14 +125,14 @@ class AgentNodes:
         }
         if result.is_reliable:
             status, summary = "ok", (
-                f"Estimasi panen {forecast['harvest_date']} (±{result.harvest_window_days} hari, CI 95%), "
+                f"Estimasi panen {_date(result.harvest_date)} (±{_decimal(result.harvest_window_days)} hari, CI 95%), "
                 f"volume {_kg(result.volume_kg)} kg (CI {_kg(result.volume_ci_low_kg)}-{_kg(result.volume_ci_high_kg)} kg). "
-                f"Lolos ambang ketidakpastian ±{result.threshold_days} hari."
+                f"Lolos ambang ketidakpastian ±{result.threshold_days:g} hari."
             )
         else:
             status, summary = "warning", (
-                f"Interval ketidakpastian ±{result.harvest_window_days} hari "
-                f"(> ambang batas {result.threshold_days} hari). Penawaran diblokir."
+                f"Interval ketidakpastian ±{_decimal(result.harvest_window_days)} hari, "
+                f"melebihi ambang ±{result.threshold_days:g} hari. Penawaran diblokir."
             )
         return {"forecast": forecast, "trace_logs": self._log(state, "predict_harvest_stats", status, summary)}
 
@@ -129,16 +141,19 @@ class AgentNodes:
         plot, forecast = state["plot"], state.get("forecast")
         cloud = _cloud_fraction(state["ndvi_series"])
         if forecast is None:
-            reason = f"Observasi NDVI petak {plot['code']} tidak cukup untuk menghitung interval prediksi."
+            reason = f"Observasi NDVI petak {plot['code']} belum cukup untuk memperkirakan tanggal panen."
         else:
-            cause = (
-                f"akibat derau awan pada {_ndvi_label(state['ndvi_series'])} ({round(cloud * 100)}% observasi berawan)."
-                if cloud >= CLOUDY_CAUSE_FRACTION
-                else "akibat derau pada deret NDVI."
-            )
+            age = _crop_age_days(forecast, state["ndvi_series"])
+            if cloud >= CLOUDY_CAUSE_FRACTION:
+                label = _ndvi_label(state["ndvi_series"])
+                cause = f"akibat derau awan pada {label} ({round(cloud * 100)}% observasi berawan)."
+            elif age < YOUNG_CROP_DAYS:
+                cause = f"karena tanaman baru sekitar {age} hari setelah tanam."
+            else:
+                cause = "akibat derau pada deret NDVI."
             reason = (
-                f"Lebar interval prediksi (±{forecast['harvest_window_days']} hari) melebihi ambang aman "
-                f"(±{UNCERTAINTY_THRESHOLD_DAYS} hari) {cause}"
+                f"Lebar interval prediksi (±{_decimal(forecast['harvest_window_days'])} hari) melebihi ambang aman "
+                f"(±{UNCERTAINTY_THRESHOLD_DAYS:g} hari) {cause}"
             )
         checklist = [
             f"Cek fisik leher batang (rebah >60%) di Petak {plot['code']}",
@@ -192,14 +207,14 @@ class AgentNodes:
             return self._gate_1_ready(state, [], None, logistics, "warning", summary)
 
         route = result.route_geojson["features"][0]["properties"]
-        source = "OSRM" if result.distance_source == optimizer.OSRM else "Haversine x 1.3 (OSRM tidak tersedia)"
+        source = "OSRM" if result.distance_source == optimizer.OSRM else "Haversine × 1,3 (OSRM tidak tersedia)"
         margin = sum(a["est_net_margin"] for a in result.allocations)
         summary = (
             f"Memilih {len(result.allocations)} dari {result.candidate_count} pembeli{types_note} dengan optimasi LP. "
             f"Pasokan {_kg(result.supply_kg)} kg, yaitu yang terkecil dari batas bawah estimasi "
             f"({_kg(forecast['volume_ci_low_kg'])} kg) dan kapasitas armada ({_kg(self._logistics.capacity_kg)} kg). "
             f"Harga acuan Rp{_kg(price['price_per_kg'])}/kg. "
-            f"Jarak via {source}, rute {route['total_distance_km']} km. Estimasi margin bersih Rp{_kg(margin)}."
+            f"Jarak via {source}, rute {_decimal(route['total_distance_km'])} km. Estimasi margin bersih Rp{_kg(margin)}."
         )
         return self._gate_1_ready(state, result.allocations, result.route_geojson, logistics, "ok", summary)
 
@@ -368,6 +383,20 @@ def _ndvi_label(series: list[dict[str, Any]]) -> str:
 
 def _cloud_fraction(series: list[dict[str, Any]]) -> float:
     return sum(o["quality_flag"] == "cloudy" for o in series) / len(series) if series else 0.0
+
+
+def _crop_age_days(forecast: dict[str, Any], series: list[dict[str, Any]]) -> int:
+    """Umur tanaman pada pengamatan terakhir menurut model, dalam hari setelah tanam."""
+    left = date.fromisoformat(forecast["harvest_date"]) - date.fromisoformat(series[-1]["obs_date"])
+    return round(CROPS[forecast["commodity"]].harvest_age_days) - left.days
+
+
+def _date(value: date) -> str:
+    return f"{value.day} {MONTHS[value.month - 1]} {value.year}"
+
+
+def _decimal(value: float) -> str:
+    return f"{value:g}".replace(".", ",")
 
 
 def _whole(value: float) -> float | int:

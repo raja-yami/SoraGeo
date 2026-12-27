@@ -8,9 +8,12 @@ from tests.seed_replica import BUYERS, PLOTS, ndvi_series
 
 from app.quant import optimizer as opt
 from app.quant.ndvi_forecast import (
+    CROPS,
     UNCERTAINTY_THRESHOLD_DAYS,
     InsufficientNdviData,
     NdviObservation,
+    canopy_curve,
+    fitted_ndvi,
     forecast_harvest,
 )
 
@@ -23,10 +26,18 @@ def forecast(code: str):
     return forecast_harvest(ndvi_series(code), PLOTS[code]["area_ha"])
 
 
-def template_series(harvest: date, noise=lambda i: 0.0, flags=lambda i: "good") -> list[NdviObservation]:
+def template_series(
+    harvest: date, noise=lambda i: 0.0, flags=lambda i: "good", days_left: int = 15
+) -> list[NdviObservation]:
+    """16 observasi lima harian yang berhenti days_left hari sebelum panen."""
+    crop = CROPS["bawang_merah"]
     return [
-        NdviObservation(harvest - timedelta(days=day), 0.75 - 0.0036 * day + noise(i), flags(i))
-        for i, day in enumerate(range(95, 15, -5))
+        NdviObservation(
+            harvest - timedelta(days=day),
+            crop.ndvi_bare_soil + 0.4 * float(canopy_curve(crop.harvest_age_days - day, crop)) + noise(i),
+            flags(i),
+        )
+        for i, day in enumerate(range(days_left + 75, days_left - 1, -5))
     ]
 
 
@@ -77,13 +88,52 @@ def test_cloudy_observation_moves_the_estimate_less():
     harvest = date(2027, 1, 10)
 
     def outlier(i):
-        return 0.2 if i == 3 else 0.0
+        return -0.2 if i == 11 else 0.0
 
     as_good = forecast_harvest(template_series(harvest, outlier), 1.0)
-    as_cloudy = forecast_harvest(template_series(harvest, outlier, lambda i: "cloudy" if i == 3 else "good"), 1.0)
+    as_cloudy = forecast_harvest(template_series(harvest, outlier, lambda i: "cloudy" if i == 11 else "good"), 1.0)
     error = lambda f: abs((f.harvest_date - harvest).days)  # noqa: E731
     assert error(as_cloudy) < error(as_good)
     assert as_cloudy.harvest_window_days < as_good.harvest_window_days
+
+
+def test_ndvi_curve_rises_then_falls_before_harvest():
+    crop = CROPS["bawang_merah"]
+    vegetative, bulbing, harvest = (float(canopy_curve(age, crop)) for age in (20, 42, crop.harvest_age_days))
+    assert vegetative < bulbing
+    assert harvest < bulbing / 2
+
+
+def test_declining_ndvi_means_harvest_is_closer_not_further():
+    """NDVI yang sama besar di sisi naik dan sisi turun harus dibaca sebagai umur yang berbeda."""
+    harvest = date(2027, 1, 10)
+    young = forecast_harvest(template_series(harvest, days_left=32), 1.0)
+    ripening = forecast_harvest(template_series(harvest, days_left=4), 1.0)
+    assert young.harvest_date == ripening.harvest_date == harvest
+
+
+def test_younger_crops_have_wider_intervals():
+    def noise(i):
+        return 0.02 if i % 2 else -0.02
+
+    windows = [
+        forecast_harvest(template_series(date(2027, 1, 10), noise, days_left=left), 1.0).harvest_window_days
+        for left in (5, 15, 25, 35)
+    ]
+    assert windows == sorted(windows)
+    assert windows[0] < UNCERTAINTY_THRESHOLD_DAYS < windows[-1]
+
+
+def test_bare_field_is_not_forecast():
+    bare = [NdviObservation(date(2026, 12, 1) + timedelta(days=5 * i), 0.18) for i in range(8)]
+    with pytest.raises(InsufficientNdviData, match="Tajuk"):
+        forecast_harvest(bare, 1.0)
+
+
+def test_fitted_curve_passes_through_the_observations():
+    series = template_series(date(2027, 1, 10))
+    result = forecast_harvest(series, 1.0)
+    assert [fitted_ndvi(result, o.obs_date) for o in series] == pytest.approx([o.ndvi for o in series], abs=0.002)
 
 
 def test_volume_follows_area_and_interval_contains_the_estimate():

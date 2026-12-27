@@ -40,11 +40,11 @@ Mengambil seluruh poligon petak lahan (12 petak pilot) beserta ringkasan NDVI te
         "type": "Polygon",
         "coordinates": [
           [
-            [108.990112, -6.863692],
-            [108.991124, -6.863912],
-            [108.991328, -6.862948],
-            [108.990338, -6.862711],
-            [108.990112, -6.863692]
+            [108.993782, -6.860892],
+            [108.994794, -6.861112],
+            [108.994998, -6.860148],
+            [108.994008, -6.859911],
+            [108.993782, -6.860892]
           ]
         ]
       },
@@ -56,14 +56,39 @@ Mengambil seluruh poligon petak lahan (12 petak pilot) beserta ringkasan NDVI te
         "district": "Wanasari",
         "commodity": "bawang_merah",
         "area_ha": 1.25,
-        "latest_ndvi": 0.642,
-        "latest_obs_date": "2026-12-20",
-        "is_noisy_demo": false
+        "latest_ndvi": 0.485,
+        "latest_obs_date": "2026-12-26",
+        "is_noisy_demo": false,
+        "est_harvest_date": "2027-01-11"
       }
     }
   ]
 }
 ```
+*(`est_harvest_date` adalah hasil model yang sama dengan yang dipakai agen, dan `null` bila intervalnya melebihi ambang.)*
+
+### `GET /api/geo/plots/{plot_code}/ndvi`
+Pengamatan NDVI satu petak dan kurva hasil fit. Dipakai dashboard untuk menggambar grafik di bawah tanggal panen.
+
+**Response `200 OK`** (daftarnya dipotong):
+```json
+{
+  "plot_code": "BRB-WNS-01",
+  "source": "simulasi",
+  "observations": [
+    { "date": "2026-12-21", "ndvi": 0.516, "quality_flag": "good" },
+    { "date": "2026-12-26", "ndvi": 0.485, "quality_flag": "good" }
+  ],
+  "curve": [
+    { "date": "2026-12-26", "ndvi": 0.5 },
+    { "date": "2026-12-27", "ndvi": 0.495 }
+  ],
+  "harvest_date": "2027-01-11",
+  "harvest_window_days": 1.5,
+  "is_reliable": true
+}
+```
+*(`source` bernilai `simulasi` atau `sentinel-2`. `curve` kosong dan `harvest_date` `null` bila datanya belum cukup. Petak yang tidak ada dibalas 404 `PLOT_NOT_FOUND`.)*
 
 ### `GET /api/geo/buyers`
 Mengambil titik pembeli OSM (warung, katering, restoran, pasar di koridor Brebes–Tegal–Slawi).
@@ -149,7 +174,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
       "step": "predict_harvest_stats",
       "status": "ok",
       "timestamp": "2026-12-24T20:10:02+07:00",
-      "summary": "Estimasi panen 2026-12-29 (±1.4 hari, CI 95%), volume 1.200 kg. Lolos ambang ketidakpastian."
+      "summary": "Estimasi panen 29 Desember 2026 (±1,4 hari, CI 95%), volume 1.200 kg. Lolos ambang ketidakpastian ±3 hari."
     },
     {
       "step": "match_buyers_and_route",
@@ -238,7 +263,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
       "step": "predict_harvest_stats",
       "status": "warning",
       "timestamp": "2026-12-24T20:15:02+07:00",
-      "summary": "Interval ketidakpastian ±6.8 hari (> ambang batas 3.0 hari). Penawaran diblokir."
+      "summary": "Interval ketidakpastian ±6,8 hari, melebihi ambang ±3 hari. Penawaran diblokir."
     }
   ],
   "forecast": {
@@ -257,7 +282,7 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
   "allocations": [],
   "route_geojson": null,
   "uncertainty_alert": {
-    "reason": "Lebar interval prediksi (±6.8 hari) melebihi ambang aman (±3.0 hari) akibat derau awan pada NDVI simulasi (62% observasi berawan).",
+    "reason": "Lebar interval prediksi (±6,8 hari) melebihi ambang aman (±3 hari) akibat derau awan pada NDVI simulasi (62% observasi berawan).",
     "action_required": "field_verification",
     "ticket_code": "VER-20261224-011",
     "checklist": [

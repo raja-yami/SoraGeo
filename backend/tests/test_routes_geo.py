@@ -4,9 +4,10 @@ import pytest
 from tests.seed_replica import BUYERS, MARKET_PRICE, PLOTS, ndvi_series
 
 from app.geo.repository import PILOT_CENTER, GeoRepository
+from app.quant.ndvi_forecast import forecast_harvest
 from app.quant.optimizer import haversine_km
 
-PLOT_KEYS = {"id", "code", "name", "village", "district", "commodity", "area_ha", "latest_ndvi", "latest_obs_date", "is_noisy_demo"}
+PLOT_KEYS = {"id", "code", "name", "village", "district", "commodity", "area_ha", "latest_ndvi", "latest_obs_date", "is_noisy_demo", "est_harvest_date"}
 BUYER_KEYS = {"id", "osm_id", "name", "buyer_type", "city", "demand_kg_per_week", "max_price_per_kg", "contact_channel", "contact_value"}
 
 
@@ -21,6 +22,27 @@ def test_plots_match_contract_and_seed(app_client):
         assert feature["geometry"] == {"type": "Polygon", "coordinates": [seed["ring"]]}
         assert (props["id"], props["area_ha"], props["is_noisy_demo"]) == (seed["id"], seed["area_ha"], seed["is_noisy_demo"])
         assert (props["latest_ndvi"], props["latest_obs_date"]) == (seed["latest_ndvi"], seed["latest_obs_date"])
+        forecast = forecast_harvest(ndvi_series(props["code"]), seed["area_ha"])
+        assert props["est_harvest_date"] == (None if seed["is_noisy_demo"] else forecast.harvest_date.isoformat())
+
+
+def test_plot_ndvi_returns_observations_and_the_fitted_curve(app_client):
+    body = app_client.get("/api/geo/plots/brb-wns-01/ndvi").json()
+    expected = forecast_harvest(ndvi_series("BRB-WNS-01"), 1.25)
+    assert (body["plot_code"], body["source"], body["is_reliable"]) == ("BRB-WNS-01", "simulasi", True)
+    assert (body["harvest_date"], body["harvest_window_days"]) == (
+        expected.harvest_date.isoformat(), expected.harvest_window_days,
+    )
+    assert [o["ndvi"] for o in body["observations"]] == [o.ndvi for o in ndvi_series("BRB-WNS-01")]
+    values = [point["ndvi"] for point in body["curve"]]
+    peak = values.index(max(values))
+    assert 0 < peak < len(values) - 1
+    assert body["curve"][-1]["date"] > body["harvest_date"]
+
+
+def test_plot_ndvi_of_an_unknown_plot(app_client):
+    response = app_client.get("/api/geo/plots/BRB-XXX-99/ndvi")
+    assert (response.status_code, response.json()["error_code"]) == (404, "PLOT_NOT_FOUND")
 
 
 def test_seed_replica_matches_database(app_client):

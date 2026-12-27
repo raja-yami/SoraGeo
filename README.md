@@ -31,7 +31,7 @@ Dibuat untuk Tech League 2026, cabang Software Development, GDGoC IPB.
 | Dashboard dan halaman pembeli | Selesai, diuji dengan agen asli |
 | Gemini untuk memilih petak dan jenis pembeli | Selesai dan aktif di server. Kalau Gemini galat, petak dipilih oleh aturan biasa |
 | Notifikasi Telegram | Selesai dan aktif di server, semua pesan masuk ke chat demo tim |
-| Data NDVI Sentinel-2 asli | Belum, `scripts/ingest_ndvi.py` masih kosong |
+| Data NDVI Sentinel-2 asli | Skripnya jalan (`scripts/ingest_ndvi.py`), tetapi aplikasi sengaja memakai simulasi karena petaknya contoh |
 
 <!-- Perbarui tabel status setiap ada bagian yang selesai. Hapus bagian ini sebelum karya dikumpulkan. -->
 
@@ -161,6 +161,7 @@ Data:
 
 - Data peta dan lokasi dari [OpenStreetMap](https://www.openstreetmap.org/copyright), © para kontributor OpenStreetMap, berlisensi ODbL. Peta dasarnya disajikan [OpenFreeMap](https://openfreemap.org) dengan skema [OpenMapTiles](https://openmaptiles.org).
 - Petak, nilai NDVI, permintaan pembeli, dan kontak adalah data simulasi. Rumus NDVI-nya ada di `db/seed.sql`.
+- Bentuk kurva NDVI diukur dari citra Copernicus Sentinel-2 (2026) lewat [Earth Search](https://earth-search.aws.element84.com/v1). Memuat data Copernicus Sentinel yang sudah diolah.
 - Harga acuan adalah contoh yang disimpan di database, belum diambil langsung dari PIHPS.
 
 Library utama:

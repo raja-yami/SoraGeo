@@ -40,6 +40,8 @@ UPDATE market_prices SET source = 'data contoh' WHERE source LIKE 'PIHPS%';
 
 Backend lama hanya membaca `sentinel-2`, jadi perkiraan panennya gagal kalau perintah pertama dijalankan lebih dulu.
 
+Sejak model panen memakai kurva naik lalu turun, deret simulasi lama memberi tanggal yang salah. Setelah backend versi itu aktif, langsung jalankan `python scripts/init_db.py --seed`. Baris simulasi lama dihapus dan diganti, baris `sentinel-2` dan data penjualan tidak disentuh.
+
 ## 2. Backend di Railway
 
 1. **New Project**, **Deploy from GitHub repo**, pilih repo ini.

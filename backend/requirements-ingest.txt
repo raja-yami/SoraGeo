@@ -1,0 +1,3 @@
+# Hanya untuk scripts/ingest_ndvi.py dan scripts/calibrate_ndvi_template.py. Tidak ikut ke image Docker.
+-r requirements.txt
+rasterio==1.4.4

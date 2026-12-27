@@ -29,6 +29,22 @@ def _plot(feature: dict) -> dict:
 
 PLOTS = {f["properties"]["code"]: _plot(f) for f in _DEMO["plots"]["features"]}
 
+# Umur tanaman (HST) dan tinggi kurva pada pengamatan terakhir, sama dengan bagian 1b seed.sql.
+SEASON = {
+    "BRB-WNS-01": (44, 0.38),
+    "BRB-WNS-02": (52, 0.36),
+    "BRB-WNS-03": (47, 0.35),
+    "BRB-WNS-04": (36, 0.40),
+    "BRB-WNS-05": (56, 0.34),
+    "BRB-WNS-06": (39, 0.37),
+    "BRB-WNS-07": (50, 0.39),
+    "BRB-WNS-08": (34, 0.42),
+    "BRB-BLK-09": (54, 0.36),
+    "BRB-BLK-10": (41, 0.40),
+    "BRB-BLK-11": (42, 0.36),
+    "BRB-BLK-12": (38, 0.34),
+}
+
 BUYERS = [
     Buyer("22222222-2222-4222-8222-222222222201", "RM Sate Blengong & Katering Brebes (simulasi)", "restoran", 109.0421, -6.8732, 350, 34500),
     Buyer("22222222-2222-4222-8222-222222222202", "Katering Bahari Tegal (simulasi)", "katering", 109.1255, -6.8694, 500, 34500),
@@ -81,14 +97,15 @@ class FakeRepo:
 
 def ndvi_series(code: str) -> list[NdviObservation]:
     """Rumus yang sama dengan bagian 1b seed.sql: 16 observasi lima harian."""
-    plot = PLOTS[code]
+    plot, (age_days, amplitude) = PLOTS[code], SEASON[code]
     last = date.fromisoformat(plot["latest_obs_date"])
     noisy = plot["is_noisy_demo"]
-    amplitude = 0.12 if noisy else 0.015
     series = []
     for i in range(16):
-        noise = 0 if i == 15 else amplitude * math.sin(i * 2.1 + len(code) + int(code[-2:]))
-        value = max(0.05, min(0.95, round(plot["latest_ndvi"] - (15 - i) * 0.018 + noise, 3)))
+        age = age_days - (15 - i) * 5
+        canopy = 1 / (1 + math.exp(-(age - 26) / 5.9)) - 1 / (1 + math.exp(-(age - 55) / 5.0))
+        noise = (0.12 if noisy else 0.02) * math.sin(i * 2.1 + len(code) + int(code[-2:]))
+        value = max(0.05, min(0.95, round(0.18 + amplitude * canopy + noise, 3)))
         flag = "cloudy" if noisy and i % 3 != 2 and i < 15 else "good"
         series.append(NdviObservation(last - timedelta(days=(15 - i) * 5), value, flag, "simulasi"))
     return series
