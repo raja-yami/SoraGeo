@@ -1,5 +1,6 @@
 """Telegram: kegagalan tidak boleh menghentikan alur atau membocorkan token bot."""
 
+import json
 import logging
 from datetime import date
 from decimal import Decimal
@@ -18,35 +19,32 @@ OFFER = {
 }
 
 
-def notifier() -> TelegramNotifier:
-    return TelegramNotifier("RAHASIA", "123", "https://sora.example")
+def notifier(handler) -> TelegramNotifier:
+    return TelegramNotifier("RAHASIA", "123", "https://sora.example", transport=httpx.MockTransport(handler))
 
 
-def test_message_goes_to_demo_chat(monkeypatch):
+def test_message_goes_to_demo_chat():
     sent = {}
 
-    def fake_post(url, json, timeout):
-        sent.update(json)
+    def answer(request):
+        sent.update(json.loads(request.content))
         return httpx.Response(200)
 
-    monkeypatch.setattr(httpx, "post", fake_post)
-    assert notifier().send_offer(OFFER, "/buyer-reply/abc") is True
+    assert notifier(answer).send_offer(OFFER, "/buyer-reply/abc") is True
     assert sent["chat_id"] == "123"
     assert "500 kg, Rp34.000 per kg" in sent["text"]
     assert "https://sora.example/buyer-reply/abc" in sent["text"]
     assert "usaha-asli" not in sent["text"]
 
 
-def test_failure_is_quiet_and_does_not_log_token(monkeypatch, caplog):
+def test_failure_is_quiet_and_does_not_log_token(caplog):
     caplog.set_level(logging.DEBUG)
 
-    def timeout(url, **_):
-        raise httpx.ConnectTimeout(f"gagal menghubungi {url}")
+    def timeout(request):
+        raise httpx.ConnectTimeout(f"gagal menghubungi {request.url}")
 
-    monkeypatch.setattr(httpx, "post", timeout)
-    assert notifier().send_offer(OFFER, "/buyer-reply/abc") is False
-    monkeypatch.setattr(httpx, "post", lambda url, **_: httpx.Response(401))
-    assert notifier().send_offer(OFFER, "/buyer-reply/abc") is False
+    assert notifier(timeout).send_offer(OFFER, "/buyer-reply/abc") is False
+    assert notifier(lambda _: httpx.Response(401)).send_offer(OFFER, "/buyer-reply/abc") is False
     assert "RAHASIA" not in caplog.text
 
 

@@ -1,9 +1,11 @@
 """Alur penawaran dari Gate 1 sampai pesanan terkunci, dengan dua pembeli."""
 
+import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx
 import pytest
 from tests.mini_graph import KATERING, NOISY_PLOT, RM_SATE
 
@@ -319,3 +321,21 @@ def test_uncertain_forecast_sends_no_offers(client):
     run_id = start_run(client, [NOISY_PLOT])
     assert status_of(client, run_id) == "rejected_uncertainty"
     assert client.get(f"/api/agent/runs/{run_id}/offers").status_code == 404
+
+
+def test_only_delivered_offers_are_marked_as_notified(client, run):
+    run_id, tokens = run
+    state = client.app.state.agent_graph.get_state(
+        {"configurable": {"thread_id": f"thread-{run_id}"}}
+    ).values
+    from app.agent.buyer_flow import BuyerFlow
+    from app.offers.notifier import TelegramNotifier
+
+    def answer(request):
+        failed = tokens[RM_SATE] in json.loads(request.content)["text"]
+        return httpx.Response(500 if failed else 200)
+
+    notifier = TelegramNotifier("token", "1", "", transport=httpx.MockTransport(answer))
+    BuyerFlow(client.app.state.pool, notifier, 72).dispatch_offers(state)
+    offers = client.get(f"/api/agent/runs/{run_id}/offers").json()["offers"]
+    assert {o["buyer_id"]: o["notified"] for o in offers} == {b: b != RM_SATE for b in tokens}
