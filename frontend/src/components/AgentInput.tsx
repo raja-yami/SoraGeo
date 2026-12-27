@@ -8,23 +8,20 @@ import {
   formatDecimal,
   formatRupiah,
 } from "../lib/format";
-import {
-  NDVI_HARVEST_THRESHOLD,
-  PLOT_STATUS,
-  type PlotStatus,
-  plotStatus,
-} from "../lib/map-legend";
+import { countPlotStatus, PLOT_STATUS, plotStatus } from "../lib/map-legend";
 import type {
   MarketPriceResponse,
   PlotFeatureCollection,
   PlotProperties,
 } from "../types/contract";
+import { NdviChart } from "./NdviChart";
 import { primaryButton, textInput } from "./ui";
 
 const GOAL_MAX_LENGTH = 500;
 
 interface AgentInputProps {
   plots: PlotFeatureCollection;
+  loadingPlots: boolean;
   price: MarketPriceResponse | null;
   goal: string;
   onGoalChange: (goal: string) => void;
@@ -36,6 +33,7 @@ interface AgentInputProps {
 
 export function AgentInput({
   plots,
+  loadingPlots,
   price,
   goal,
   onGoalChange,
@@ -84,7 +82,15 @@ export function AgentInput({
           </optgroup>
         ))}
       </select>
-      {plot ? <PlotSummary plot={plot} /> : <PlotCounts plots={plots} />}
+      {loadingPlots ? (
+        <p role="status" className="mt-3 text-sm text-slate-700">
+          Memuat petak…
+        </p>
+      ) : plot ? (
+        <PlotSummary plot={plot} />
+      ) : (
+        <PlotCounts plots={plots} />
+      )}
 
       <label htmlFor="goal" className="mt-5 block font-medium">
         Tujuan
@@ -116,19 +122,14 @@ function PlotCounts({ plots }: { plots: PlotFeatureCollection }) {
   if (plots.features.length === 0) return null;
   return (
     <ul className="mt-3 space-y-1.5 text-sm">
-      {(Object.keys(PLOT_STATUS) as PlotStatus[]).map((status) => (
+      {countPlotStatus(plots).map(([status, count]) => (
         <li key={status} className="flex items-center gap-2.5">
           <span
             aria-hidden="true"
             className="size-3 rounded-xs"
             style={{ backgroundColor: PLOT_STATUS[status].fill }}
           />
-          {
-            plots.features.filter(
-              ({ properties }) => plotStatus(properties) === status,
-            ).length
-          }{" "}
-          petak {PLOT_STATUS[status].label.toLowerCase()}
+          {count} petak {PLOT_STATUS[status].label.toLowerCase()}
         </li>
       ))}
     </ul>
@@ -138,35 +139,27 @@ function PlotCounts({ plots }: { plots: PlotFeatureCollection }) {
 function PlotSummary({ plot }: { plot: PlotProperties }) {
   const status = PLOT_STATUS[plotStatus(plot)];
   return (
-    <div className="mt-3 rounded-md bg-slate-100 p-3.5 text-sm">
-      <div className="flex items-baseline justify-between gap-4">
-        <p className="font-semibold" style={{ color: status.line }}>
-          {status.label}
-        </p>
-        <p className="tabular-nums">
-          NDVI {formatDecimal(plot.latest_ndvi, 2)}
-        </p>
-      </div>
-      <div aria-hidden="true" className="relative mt-2 h-2 rounded-full bg-slate-300">
-        <div
-          className="h-full rounded-full"
-          style={{
-            width: `${plot.latest_ndvi * 100}%`,
-            backgroundColor: status.fill,
-          }}
-        />
-        <div
-          className="absolute -inset-y-1 w-0.5 bg-slate-900"
-          style={{ left: `${NDVI_HARVEST_THRESHOLD * 100}%` }}
-        />
-      </div>
-      <p className="mt-2 text-slate-700">
-        {plot.is_noisy_demo
-          ? "Citranya banyak tertutup awan, jadi penawarannya bisa ditahan."
-          : `Garis tegak adalah batas mendekati panen, NDVI ${formatDecimal(NDVI_HARVEST_THRESHOLD, 2)}.`}{" "}
-        Luas {formatDecimal(plot.area_ha, 2)} ha, data{" "}
-        {formatDate(plot.latest_obs_date)}.
+    <div className="mt-3 rounded-md border border-slate-300 p-3.5">
+      <p className="text-sm font-semibold" style={{ color: status.line }}>
+        {status.label}
       </p>
+      <p className="mt-0.5">
+        {plot.est_harvest_date ? (
+          <>
+            Perkiraan panen{" "}
+            <strong className="font-semibold">
+              {formatDate(plot.est_harvest_date)}
+            </strong>
+          </>
+        ) : (
+          "Tanggal panennya belum bisa dipastikan, jadi penawarannya akan ditahan."
+        )}
+      </p>
+      <p className="mt-0.5 mb-4 text-sm text-slate-700">
+        Luas {formatDecimal(plot.area_ha, 2)} ha, data terakhir{" "}
+        {formatDate(plot.latest_obs_date)}
+      </p>
+      <NdviChart plotCode={plot.code} />
     </div>
   );
 }

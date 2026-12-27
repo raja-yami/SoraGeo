@@ -11,6 +11,7 @@ import type {
   BuyerFeatureCollection,
 } from "../types/contract";
 import { HarvestWindow } from "./HarvestWindow";
+import { NdviChart } from "./NdviChart";
 import {
   ActionBar,
   ConfirmAction,
@@ -112,8 +113,12 @@ export function ApprovalGate1({
             {forecast.plot_name},{" "}
             <span className="whitespace-nowrap">{forecast.plot_code}</span>
           </p>
-          <div className="mt-5">
+          <div className="mt-5 space-y-6">
             <HarvestWindow forecast={forecast} />
+            <NdviChart
+              plotCode={forecast.plot_code}
+              expectedHarvestDate={forecast.harvest_date}
+            />
           </div>
           <p className="mt-4 text-slate-700">
             Hasil panen sekitar{" "}
@@ -249,53 +254,79 @@ function AllocationRow({
   onEdit,
   onFocusChange,
 }: AllocationRowProps) {
+  const [editing, setEditing] = useState(false);
+  const skipped = item.allocated_kg === 0;
   const tooExpensive = maxPrice !== null && item.offer_price_per_kg > maxPrice;
+  const kgError =
+    !skipped && item.allocated_kg < 1 ? "Isi minimal 1 kg." : null;
+  const priceError =
+    !skipped && item.offer_price_per_kg < 1 ? "Isi harga per kg." : null;
+  // Isian yang salah tidak boleh tersembunyi, karena tombol kirim ikut mati.
+  const open = editing || kgError !== null || priceError !== null;
+  const fieldsId = `edit-${item.buyer_id}`;
   return (
     <li
-      className="py-4"
+      className="py-3.5"
       onMouseEnter={() => onFocusChange(true)}
       onMouseLeave={() => onFocusChange(false)}
       onFocus={() => onFocusChange(true)}
       onBlur={() => onFocusChange(false)}
     >
-      <p className="flex gap-2.5 font-medium">
-        <span
-          aria-hidden="true"
-          className="mt-1.5 size-3 shrink-0 rounded-full"
-          style={{ backgroundColor: BUYER_TYPE[item.buyer_type].color }}
-        />
-        {item.buyer_name}
+      <div className="flex items-start justify-between gap-4">
+        <p className="flex gap-2.5 font-medium">
+          <span
+            aria-hidden="true"
+            className="mt-1.5 size-3 shrink-0 rounded-full"
+            style={{ backgroundColor: BUYER_TYPE[item.buyer_type].color }}
+          />
+          {item.buyer_name}
+        </p>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={fieldsId}
+          onClick={() => setEditing(!open)}
+          className="-my-2.5 min-h-11 shrink-0 font-medium text-bawang-700 underline underline-offset-4 hover:text-bawang-800"
+        >
+          {open ? "Selesai" : "Ubah"}
+          <span className="sr-only"> penawaran {item.buyer_name}</span>
+        </button>
+      </div>
+      <p className="mt-0.5 pl-5.5 tabular-nums">
+        {skipped
+          ? "Dilewati, tidak dikirimi penawaran"
+          : `${formatKg(item.allocated_kg)}, ${formatRupiah(item.offer_price_per_kg)} per kg`}
       </p>
       <p className="pl-5.5 text-sm text-slate-700">
         {BUYER_TYPE[item.buyer_type].label}, {formatDecimal(item.distance_km)}{" "}
-        km, ongkos kirim {formatRupiah(item.est_logistics_cost)}
+        km
+        {!skipped && `, ongkos kirim ${formatRupiah(item.est_logistics_cost)}`}
       </p>
-      <div className="mt-3 grid grid-cols-2 gap-4 pl-5.5">
+      {tooExpensive && !open && (
+        <p className="pl-5.5 text-sm text-amber-900">
+          Harganya di atas batas tertinggi pembeli ini.
+        </p>
+      )}
+      <div
+        id={fieldsId}
+        hidden={!open}
+        className="mt-3 grid grid-cols-2 gap-4 pl-5.5 [&[hidden]]:hidden"
+      >
         <NumberField
           id={`kg-${item.buyer_id}`}
           label="Jumlah (kg)"
           value={item.allocated_kg}
           decimals={2}
           onChange={(allocated_kg) => onEdit({ allocated_kg })}
-          error={
-            item.allocated_kg > 0 && item.allocated_kg < 1
-              ? "Isi minimal 1 kg."
-              : null
-          }
-          hint={
-            item.allocated_kg === 0 ? "Kosong, jadi pembeli ini dilewati." : null
-          }
+          error={kgError}
+          hint={skipped ? "Kosong, jadi pembeli ini dilewati." : null}
         />
         <NumberField
           id={`price-${item.buyer_id}`}
           label="Harga per kg (Rp)"
           value={item.offer_price_per_kg}
           onChange={(offer_price_per_kg) => onEdit({ offer_price_per_kg })}
-          error={
-            item.allocated_kg > 0 && item.offer_price_per_kg < 1
-              ? "Isi harga per kg."
-              : null
-          }
+          error={priceError}
           hint={
             tooExpensive
               ? `Di atas harga tertinggi pembeli ini, ${formatRupiah(maxPrice)}.`

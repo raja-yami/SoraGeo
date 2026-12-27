@@ -63,6 +63,26 @@ export interface PlotProperties {
   latest_ndvi: number;
   latest_obs_date: string;
   is_noisy_demo: boolean;
+  // null bila interval tanggal panennya melebihi ambang.
+  est_harvest_date: string | null;
+}
+
+export type NdviQuality = "good" | "cloudy";
+
+export interface NdviObservation {
+  date: string;
+  ndvi: number;
+  quality_flag: NdviQuality;
+}
+
+export interface PlotNdviResponse {
+  plot_code: string;
+  source: "simulasi" | "sentinel-2" | null;
+  observations: NdviObservation[];
+  curve: { date: string; ndvi: number }[];
+  harvest_date: string | null;
+  harvest_window_days: number | null;
+  is_reliable: boolean;
 }
 
 export type PlotFeature = GeoJsonFeature<GeoJsonPolygon, PlotProperties>;
@@ -79,10 +99,11 @@ export interface BuyerProperties {
   name: string;
   buyer_type: BuyerType;
   city: string;
-  demand_kg_per_week: number;
-  max_price_per_kg: number;
-  contact_channel: string;
-  contact_value: string;
+  // Calon pembeli dari OpenStreetMap belum punya kebutuhan, harga, dan kontak.
+  demand_kg_per_week: number | null;
+  max_price_per_kg: number | null;
+  contact_channel: string | null;
+  contact_value: string | null;
 }
 
 export type BuyerFeature = GeoJsonFeature<GeoJsonPoint, BuyerProperties>;
