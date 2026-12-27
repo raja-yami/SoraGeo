@@ -118,5 +118,11 @@ class RunSyncedGraph:
         except Exception:
             logger.exception("Gagal menyinkronkan agent_runs untuk %s.", config["configurable"]["thread_id"])
 
+    def discard(self, run_id: UUID) -> None:
+        """Hapus run yang ditolak sebelum mulai, supaya tidak tertinggal berstatus running."""
+        self._graph.checkpointer.delete_thread(thread_id_for(run_id))
+        with self._pool.connection() as conn:
+            conn.execute("DELETE FROM agent_runs WHERE run_id = %s", (run_id,))
+
     def __getattr__(self, name: str) -> Any:
         return getattr(self._graph, name)

@@ -154,7 +154,9 @@ Memulai eksekusi agen dari tujuan berbahasa natural. Backend menjalankan LangGra
   "plot_codes": ["BRB-WNS-01"]
 }
 ```
-*(Catatan: `plot_codes` opsional. Jika kosong, agen memilih petak yang paling mendekati panen.)*
+*(Catatan: `plot_codes` opsional. Jika kosong, agen memilih dari petak, desa, atau nama yang disebut di `goal`. Kalau tidak ada yang disebut, agen memilih panen terdekat yang masih minimal 3 hari lagi.)*
+
+Tujuan yang tidak bisa dikerjakan dibalas `422` dengan `error_code` `GOAL_REJECTED` dan `detail.reason` berisi `off_topic`, `other_commodity`, atau `unknown_plot`. `message`-nya siap ditampilkan, dan tidak ada run yang tersimpan.
 
 **Response `200 OK` — Skenario 1 (Lolos ke Gate 1):**
 ```json

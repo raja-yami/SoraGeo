@@ -21,6 +21,7 @@ from app.quant.ndvi_forecast import HarvestForecast, InsufficientNdviData, NdviO
 logger = logging.getLogger(__name__)
 
 SUBMIT_PLAN = "submit_plan"
+REJECT_GOAL = "reject_goal"
 READ_ONLY_TOOLS = (
     "list_plots",
     "fetch_ndvi_forecast",
@@ -153,7 +154,7 @@ class PlannerTools:
 
 
 def tool_declarations() -> list[types.FunctionDeclaration]:
-    """Deklarasi untuk Gemini: lima tool baca-saja dan submit_plan. Tidak ada tool penawaran."""
+    """Deklarasi untuk Gemini: lima tool baca-saja, submit_plan, dan reject_goal. Tidak ada tool penawaran."""
     plot_code = {"type": "string", "description": "Kode petak, misalnya BRB-WNS-01."}
     buyer_type = {"type": "string", "enum": list(BUYER_TYPES)}
     return [
@@ -205,6 +206,24 @@ def tool_declarations() -> list[types.FunctionDeclaration]:
                     },
                 },
                 "required": ["plot_code", "buyer_types"],
+            },
+        ),
+        types.FunctionDeclaration(
+            name=REJECT_GOAL,
+            description="Tolak tujuan yang tidak bisa dikerjakan. Dipakai sebagai pengganti submit_plan.",
+            parameters_json_schema={
+                "type": "object",
+                "properties": {
+                    "reason": {
+                        "type": "string",
+                        "enum": ["off_topic", "other_commodity", "unknown_plot"],
+                        "description": (
+                            "off_topic: bukan soal panen atau penjualan. other_commodity: komoditas selain "
+                            "bawang merah. unknown_plot: petak atau desa yang disebut tidak ada di list_plots."
+                        ),
+                    }
+                },
+                "required": ["reason"],
             },
         ),
     ]
