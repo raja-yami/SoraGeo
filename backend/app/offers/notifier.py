@@ -16,10 +16,14 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 class TelegramNotifier:
-    def __init__(self, bot_token: str, chat_id: str, portal_base_url: str) -> None:
+    def __init__(
+        self, bot_token: str, chat_id: str, portal_base_url: str, transport: httpx.BaseTransport | None = None
+    ) -> None:
         self._bot_token = bot_token
         self._chat_id = chat_id
         self._portal_base_url = portal_base_url
+        # retries hanya berlaku untuk koneksi yang gagal tersambung, jadi pesan tidak terkirim dua kali.
+        self._client = httpx.Client(transport=transport or httpx.HTTPTransport(retries=2), timeout=5)
 
     @property
     def enabled(self) -> bool:
@@ -30,10 +34,9 @@ class TelegramNotifier:
         if not self.enabled:
             return False
         try:
-            response = httpx.post(
+            response = self._client.post(
                 f"https://api.telegram.org/bot{self._bot_token}/sendMessage",
                 json={"chat_id": self._chat_id, "text": self._message(offer, path)},
-                timeout=5,
             )
         except httpx.HTTPError as exc:
             # Jangan catat isi exception: pesannya bisa memuat URL beserta token bot.

@@ -69,9 +69,9 @@ def create_offers(
     return _offers_of_run(pool, run_id)
 
 
-def mark_notified(pool: ConnectionPool, offer_id: UUID) -> None:
+def mark_notified(pool: ConnectionPool, offer_ids: list[UUID]) -> None:
     with pool.connection() as conn:
-        conn.execute("UPDATE offers SET notified_at = now() WHERE id = %s", (offer_id,))
+        conn.execute("UPDATE offers SET notified_at = now() WHERE id = ANY(%s)", (offer_ids,))
 
 
 def get_public_offer(pool: ConnectionPool, token: str) -> OfferPublic:

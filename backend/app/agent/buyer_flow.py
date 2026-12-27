@@ -13,6 +13,7 @@ sebagai tool Gemini, supaya model tidak bisa mengirim penawaran sendiri.
 """
 
 import logging
+from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 from datetime import datetime, timezone
@@ -29,6 +30,7 @@ from app.offers.notifier import TelegramNotifier
 logger = logging.getLogger(__name__)
 
 WAIT_FOR_BUYERS = "wait_for_buyers"
+PARALLEL_SENDS = 8
 RETRY_DELAYS_SECONDS = (0.5, 1, 2, 4, 8)
 
 # continue_run memegang satu koneksi sementara graf meminjam koneksi lain dari pool yang sama.
@@ -56,11 +58,11 @@ class BuyerFlow:
             forecast=state["forecast"],
             ttl_hours=self._ttl_hours,
         )
-        for offer in offers:
-            if offer["notified_at"] is None and self._notifier.send_offer(
-                offer, service.portal_path(offer["token"])
-            ):
-                service.mark_notified(self._pool, offer["id"])
+        # Dikirim bersamaan, karena pengurus menunggu sampai semua pesan selesai.
+        pending = [offer for offer in offers if offer["notified_at"] is None]
+        with ThreadPoolExecutor(PARALLEL_SENDS) as executor:
+            sent = executor.map(self._notify, pending)
+            service.mark_notified(self._pool, [offer["id"] for offer, ok in zip(pending, sent) if ok])
 
         return {
             "status": "waiting_buyer",
@@ -68,6 +70,9 @@ class BuyerFlow:
                 state, "dispatch_offers_gate_1", f"Penawaran dikirim ke {len(offers)} pembeli."
             ),
         }
+
+    def _notify(self, offer: dict[str, Any]) -> bool:
+        return self._notifier.send_offer(offer, service.portal_path(offer["token"]))
 
     def await_buyer_replies(self, state: AgentState) -> dict[str, Any]:
         """Node: jeda sampai putaran ditutup. Ini jeda menunggu, bukan gerbang persetujuan.
