@@ -21,6 +21,7 @@ Bahan untuk mengisi Surat Pernyataan Orisinalitas. Guidebook meminta alat dan ba
 | 27 Des 2026 | P4 | Claude Code (Claude) | `backend/app/quant/optimizer.py`, `backend/scripts/fetch_osm_buyers.py` (bagian P2) | Mencari acuan muatan truk, mengubah kapasitas armada, dan mengambil calon pembeli dari OpenStreetMap | _isi_ |
 | 27 Des 2026 | P4 | Claude Code (Claude) | `frontend/src/components/NdviChart.tsx`, `ApprovalGate1.tsx`, `AgentInput.tsx`, `MapView.tsx`, `HarvestWindow.tsx`, `frontend/src/lib/` (bagian P3) | Membuat grafik NDVI, mengubah arti warna petak, dan merapikan Gate 1 | _isi_ |
 | 27 Des 2026 | P4 | Claude Code (Claude) | `backend/app/offers/notifier.py`, `backend/app/agent/buyer_flow.py`, `backend/Dockerfile`, `docs/` | Mengirim Telegram bersamaan, membaca alamat pengguna di balik proxy, menguji alur, dan memperbarui dokumen | _isi_ |
+| 28 Des 2026 | P4 | Claude Code (Claude) | `db/seed.sql`, `backend/tests/`, `README.md`, `docs/` (data bagian P2) | Menggeser tanggal panen lima petak contoh supaya masih ada yang bisa ditawarkan sampai penjurian selesai, dan menulis pengujiannya | _isi_ |
 
 Guidebook mencontohkan AI untuk _brainstorming_, dokumentasi, _debugging_, dan _refactoring_. Menulis kode dan antarmuka tidak ada di daftar itu, jadi P4 sudah menanyakannya ke narahubung. Simpan jawabannya di sini: _isi tanggal dan isi jawaban_.
 

@@ -47,6 +47,8 @@ ON CONFLICT (plot_code) DO UPDATE SET
 -- 1b. Deret waktu NDVI simulasi: 16 titik per petak (interval 5 hari), bukan hasil baca satelit di petak itu.
 -- Bentuk kurvanya sama dengan CROPS di backend/app/quant/ndvi_forecast.py: naik, mendatar, lalu turun menjelang
 -- panen 60 HST. age_days = umur tanaman (HST) pada pengamatan terakhir, amplitude = tinggi kurva petak itu.
+-- Tanggal panennya tersebar 30 Desember sampai 24 Januari, supaya sampai penjurian selesai (19 Januari 2027)
+-- selalu ada petak yang masih bisa ditawarkan. Dijaga test_agent_planner.py.
 -- Petak noisy memiliki derau besar dan banyak observasi berawan (quality_flag = 'cloudy').
 -- Baris simulasi lama dihapus dulu supaya rumus yang berubah tidak bercampur. Baris 'sentinel-2' tidak disentuh.
 DELETE FROM ndvi_timeseries WHERE source = 'simulasi';
@@ -62,14 +64,14 @@ SELECT p.id, p.plot_code,
 FROM (VALUES
   ('BRB-WNS-01', 44, 0.38, DATE '2026-12-26'),
   ('BRB-WNS-02', 52, 0.36, DATE '2026-12-26'),
-  ('BRB-WNS-03', 47, 0.35, DATE '2026-12-26'),
-  ('BRB-WNS-04', 36, 0.40, DATE '2026-12-26'),
+  ('BRB-WNS-03', 38, 0.35, DATE '2026-12-26'),
+  ('BRB-WNS-04', 32, 0.40, DATE '2026-12-26'),
   ('BRB-WNS-05', 56, 0.34, DATE '2026-12-26'),
-  ('BRB-WNS-06', 39, 0.37, DATE '2026-12-26'),
+  ('BRB-WNS-06', 34, 0.37, DATE '2026-12-26'),
   ('BRB-WNS-07', 50, 0.39, DATE '2026-12-26'),
-  ('BRB-WNS-08', 34, 0.42, DATE '2026-12-26'),
+  ('BRB-WNS-08', 32, 0.42, DATE '2026-12-26'),
   ('BRB-BLK-09', 54, 0.36, DATE '2026-12-26'),
-  ('BRB-BLK-10', 41, 0.40, DATE '2026-12-26'),
+  ('BRB-BLK-10', 33, 0.40, DATE '2026-12-26'),
   ('BRB-BLK-11', 42, 0.36, DATE '2026-12-21'),
   ('BRB-BLK-12', 38, 0.34, DATE '2026-12-21')
 ) AS l(plot_code, age_days, amplitude, latest_obs_date)

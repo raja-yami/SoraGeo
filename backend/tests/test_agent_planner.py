@@ -1,6 +1,6 @@
 """Planner Gemini dan fallback deterministiknya. Tanpa database dan tanpa jaringan."""
 
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -112,10 +112,14 @@ def test_deterministic_picks_reliable_plot_nearest_to_harvest():
     assert days["BRB-WNS-05"] < MIN_LEAD_DAYS
 
 
-def test_deterministic_avoids_harvests_that_have_passed():
-    late = PlannerTools(FakeRepo(), osrm=None, today=date(2027, 1, 19))
-    chosen = late.forecast(deterministic_plan("Siap panen kapan?", [], late, "uji").plot_code)
-    assert chosen.harvest_date >= late.today
+@pytest.mark.parametrize("days_later", range(23))
+def test_seed_always_has_plots_to_offer_until_judging_ends(days_later):
+    """28 Desember sampai 19 Januari: kode dan data dikunci 6 Januari, tetapi juri masih memakai aplikasinya."""
+    day = PlannerTools(FakeRepo(), osrm=None, today=TODAY + timedelta(days=days_later))
+    forecasts = {code: day.forecast(code) for code in PLOTS}
+    ready = [c for c, f in forecasts.items() if f.is_reliable and (f.harvest_date - day.today).days >= MIN_LEAD_DAYS]
+    assert len(ready) >= 3
+    assert deterministic_plan("Siap panen kapan?", [], day, "uji").plot_code in ready
 
 
 @pytest.mark.parametrize(
