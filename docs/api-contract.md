@@ -16,7 +16,7 @@ Dokumen ini menjadi kesepakatan tunggal antara **Backend (FastAPI + LangGraph)**
 | :--- | :--- | :--- |
 | `running` | Agen sedang memanggil tool & menghitung | Tampilkan spinner & polling `GET /api/agent/runs/{run_id}` |
 | `waiting_gate_1` | Agen berhenti di `interrupt()` Gate 1 | Buka panel **ApprovalGate1** (review/edit alokasi & harga) |
-| `rejected_uncertainty` | Interval ketidakpastian panen terlalu lebar | Tampilkan peringatan guardrail & tiket verifikasi lapangan |
+| `rejected_uncertainty` | Penawaran ditahan: interval ketidakpastian panen terlalu lebar, data NDVI kurang, atau tanggal perkiraan panen sudah lewat (dicek saat draf dibuat dan saat Gate 1 disetujui) | Tampilkan peringatan guardrail & tiket verifikasi lapangan |
 | `waiting_buyer` | Penawaran sudah dikirim, menunggu balasan **semua** pembeli | Tampilkan panel **BuyerOffersPanel** (tautan tiap pembeli + tombol lanjut) |
 | `waiting_gate_2` | Semua pembeli membalas, atau admin memilih lanjut | Buka panel **ApprovalGate2** (konfirmasi penguncian pesanan) |
 | `completed` | Pesanan dikunci final | Tampilkan ringkasan pesanan & kode `order_code` |
@@ -297,6 +297,46 @@ Tujuan yang tidak bisa dikerjakan dibalas `422` dengan `error_code` `GOAL_REJECT
 }
 ```
 
+**Penilaian tanggal panen (sebelum memilih pembeli):** untuk forecast yang lolos ambang ketidakpastian, backend menghitung sisa hari `d`, yaitu `harvest_date` dikurangi tanggal hari ini (WIB).
+
+| Sisa hari `d` | Hasil |
+| :--- | :--- |
+| Kurang dari 0 (tanggal perkiraan sudah lewat) | `rejected_uncertainty` dengan bentuk Skenario 2. `allocations` kosong, `route_geojson` `null`, dan tiket verifikasi lapangan terbit. Entri terakhir `trace_logs` adalah `predict_harvest_stats` berstatus `warning` |
+| 0–2 hari | Tetap ke `waiting_gate_1`. Entri `predict_harvest_stats` berstatus `warning` dan memuat peringatan bahwa waktu balas pembeli kurang dari 3 hari (penawaran berlaku 72 jam) |
+| 3 hari atau lebih | Sama dengan Skenario 1 |
+
+Pada penahanan karena tanggal lewat, `forecast` tetap terisi dengan `is_reliable` `true`. Yang berbeda dari Skenario 2 adalah isi `uncertainty_alert` (potongan respons, kunci lain sama dengan Skenario 2):
+
+```json
+{
+  "status": "rejected_uncertainty",
+  "allocations": [],
+  "route_geojson": null,
+  "uncertainty_alert": {
+    "reason": "Perkiraan panen petak BRB-WNS-05 jatuh pada 30 Desember 2026, sudah lewat 3 hari dari hari ini (2 Januari 2027). Belum diketahui apakah bawangnya sudah dipanen, masih di lahan, atau sudah terjual, jadi penawaran ditahan sampai dicek.",
+    "action_required": "field_verification",
+    "ticket_code": "VER-20270102-005",
+    "checklist": [
+      "Pastikan bawang di Petak BRB-WNS-05 masih di lahan dan belum terjual",
+      "Bila masih di lahan, cek fisik leher batang (rebah >60%) dan ukur sampel berat umbi pada 3 titik acak",
+      "Catat tanggal panen sebenarnya untuk memperbaiki data petak"
+    ]
+  }
+}
+```
+
+Tanggal yang sudah lewat tidak berarti bawang sudah dipanen atau terjual. Statusnya belum diketahui, jadi perlu dicek di lapangan.
+
+`rejected_uncertainty` punya tiga penyebab. Ketiganya dibedakan lewat `uncertainty_alert.reason`:
+
+| Penyebab | Kondisi | Awal `reason` |
+| :--- | :--- | :--- |
+| Data NDVI kurang | `forecast` `null` | `Observasi NDVI petak … belum cukup untuk memperkirakan tanggal panen.` |
+| Ketidakpastian statistik | `forecast.is_reliable` `false` | `Lebar interval prediksi (±… hari) melebihi ambang aman (±3 hari) …` |
+| Tanggal perkiraan panen sudah lewat | `forecast.is_reliable` `true` dan `d` kurang dari 0 | `Perkiraan panen petak … jatuh pada …` (saat draf dibuat) atau `Gate 1 disetujui pada …` (saat Gate 1, lihat `approve-gate-1`) |
+
+Ambang ketidakpastian diperiksa lebih dulu. Petak yang intervalnya terlalu lebar selalu mendapat alasan statistik, berapa pun sisa harinya. Tiket memakai tanggal hari ini (WIB) dan dua digit terakhir kode petak. Tidak ada status, kode galat, kunci respons, atau nama step `trace_logs` baru.
+
 ---
 
 ### `GET /api/agent/runs/{run_id}`
@@ -360,6 +400,23 @@ Keputusan Admin pada **Gate 1** (`Command(resume=...)` di LangGraph). Admin dapa
 ```
 
 Kalau keputusannya `reject`, tidak ada penawaran yang dikirim: `offers` kosong, `buyer_portal_url` dan `dispatched_at` bernilai `null`.
+
+**Tanggal panen dinilai ulang saat Gate 1 disetujui.** Sesudah `decision` `approve`, backend menghitung ulang sisa hari `d` dengan tanggal saat persetujuan diproses (WIB), juga bila server sempat restart. Bila `d` kurang dari 0, penawaran tidak dibuat dan notifikasi Telegram tidak dikirim. Run berakhir di `rejected_uncertainty`, dan responsnya tetap `200`:
+
+```json
+{
+  "run_id": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "status": "rejected_uncertainty",
+  "offers_dispatched": 0,
+  "buyer_portal_url": null,
+  "offers": [],
+  "dispatched_at": null
+}
+```
+
+Alasan dan tiketnya dibaca dari `GET /api/agent/runs/{run_id}`. Di sana `allocations` kosong, `route_geojson` `null`, entri terakhir `trace_logs` adalah `dispatch_offers_gate_1` berstatus `warning`, dan `uncertainty_alert` memakai checklist yang sama dengan penahanan saat draf. Contoh awal `reason`: `Gate 1 disetujui pada 17 Januari 2027, tetapi perkiraan panen petak BRB-WNS-01 (11 Januari 2027) sudah lewat 6 hari.` Permintaan Gate 1 atau Gate 2 berikutnya untuk run itu dibalas `409` `INVALID_STATE_TRANSITION`.
+
+Bila panen 0–2 hari lagi saat disetujui, penawaran tetap dikirim seperti biasa. Keputusan `reject` selalu membatalkan run (`cancelled`), berapa pun sisa harinya. Gate 2 tidak menilai tanggal panen lagi.
 
 ---
 

@@ -1,10 +1,12 @@
 """Aplikasi asli (app.main): graf asli, BuyerFlow P4, PostgreSQL, dan sinkron agent_runs."""
 
 import re
+from datetime import datetime
 
 import pytest
 
 from app.agent.run_store import thread_config
+from app.clock import WIB
 
 CONTRACT_STEPS = {
     "fetch_ndvi_timeseries",
@@ -18,6 +20,13 @@ RUN_KEYS = {
     "run_id", "thread_id", "status", "goal", "trace_logs", "forecast", "allocations",
     "route_geojson", "uncertainty_alert", "buyer_replies", "final_order",
 }
+
+
+@pytest.fixture(autouse=True)
+def fixed_wib_today(monkeypatch):
+    # Tanpa ini tes memakai tanggal sistem. Begitu validasi tanggal panen aktif, BRB-WNS-01
+    # (panen 11 Januari 2027) akan ditahan dan tes gagal bila dijalankan sesudah 11 Januari 2027.
+    monkeypatch.setattr("app.agent.graph.now_wib", lambda: datetime(2026, 12, 28, 9, 0, tzinfo=WIB))
 
 
 def start(client, plot="BRB-WNS-01", goal="Bawang merah kami siap panen kapan dan jual ke siapa?"):

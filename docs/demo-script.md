@@ -48,9 +48,9 @@ Dibaca dari aplikasi online pada 27 Desember 2026, setelah model panen, armada, 
 | Ongkos kirim | Rp1.055.520 | Rp996.495 | 0 |
 | Rute | 60,2 km, 56 menit | 60,9 km, 57 menit | Tidak ada |
 
-Pakai `BRB-WNS-01` untuk poster dan proposal. Kalau agen yang memilih, hasilnya bergantung pada hari perekaman, karena agen mencari panen terdekat yang masih minimal 3 hari lagi. Pada 30 dan 31 Desember, petak itu seharusnya `BRB-WNS-02`.
+Pakai `BRB-WNS-01` untuk poster dan proposal. Kalau agen yang memilih, hasilnya bergantung pada hari perekaman, karena agen mencari panen terdekat yang masih minimal 3 hari lagi. Pada 30 dan 31 Desember, petak itu seharusnya `BRB-WNS-02`. Saat merekam 30 Desember, jangan memilih `BRB-WNS-05` secara langsung. Panennya 30 Desember, jadi log memberi peringatan pada hari itu, dan sesudahnya penawarannya ditahan.
 
-Selama penjurian, tanggal panen petak contoh satu per satu akan lewat, termasuk `BRB-WNS-01` setelah 11 Januari. Lima petak lain panen 17–24 Januari, jadi agen tetap punya pilihan sampai 19 Januari. Untuk demo langsung di final 17 Januari, pakai **Biar agen yang memilih**. Hasilnya seharusnya `BRB-WNS-06`, panen 21 Januari.
+Selama penjurian, tanggal panen petak contoh satu per satu akan lewat. Petak yang dipilih langsung sesudah tanggal perkiraan panennya lewat akan ditahan dengan tiket cek lapangan, karena belum diketahui apakah bawangnya sudah dipanen atau masih di lahan. Untuk `BRB-WNS-01`, ini berlaku sesudah 11 Januari 2027. Draf yang dibuat lebih awal juga ditahan bila Gate 1 baru disetujui sesudah tanggal itu. Pada 9–11 Januari, penawaran petak itu masih bisa dikirim, tetapi log memberi peringatan karena pembeli punya kurang dari 3 hari untuk membalas. Lima petak lain panen 17–24 Januari, jadi pilihan otomatis tetap punya petak yang panennya minimal 3 hari lagi sampai 19 Januari. Hal ini dijaga tes. Untuk demo langsung di final 17 Januari, pakai **Biar agen yang memilih**. Hasilnya seharusnya `BRB-WNS-06`, panen 21 Januari.
 
 Rute dihitung server OSRM publik, jadi jarak dan ongkosnya bisa bergeser sedikit kalau data jalannya diperbarui.
 
