@@ -116,7 +116,7 @@ Cara deploy ada di [docs/deploy.md](docs/deploy.md).
 
 **Petak dengan data jelas**
 
-1. Pilih petak `BRB-WNS-01`, lalu tekan **Jalankan agen**.
+1. Biarkan **Petak** di pilihan **Biar agen yang memilih**, lalu tekan **Jalankan agen**. Petak pilihan sendiri juga bisa, asal tanggal panennya belum lewat.
 2. Periksa perkiraan panen. Tekan **Ubah** di baris pembeli kalau jumlah atau harganya mau diganti, lalu kirim.
 3. Buka tautan tiap pembeli dari dashboard. Terima yang pertama dan tawar yang kedua.
 4. Kembali ke dashboard dan tekan **Lanjut tanpa menunggu**. Kalau semua pembeli sudah menjawab, tahapnya pindah sendiri.

@@ -49,6 +49,8 @@ Dibaca dari aplikasi online pada 27 Desember 2026, setelah model panen, armada, 
 
 Pakai `BRB-WNS-01` untuk poster dan proposal. Kalau agen yang memilih, hasilnya bergantung pada hari perekaman, karena agen mencari panen terdekat yang masih minimal 3 hari lagi. Pada 30 dan 31 Desember, petak itu seharusnya `BRB-WNS-02`.
 
+Selama penjurian, tanggal panen petak contoh satu per satu akan lewat, termasuk `BRB-WNS-01` setelah 11 Januari. Lima petak lain panen 17–24 Januari, jadi agen tetap punya pilihan sampai 19 Januari. Untuk demo langsung di final 17 Januari, pakai **Biar agen yang memilih**. Hasilnya seharusnya `BRB-WNS-06`, panen 21 Januari.
+
 Rute dihitung server OSRM publik, jadi jarak dan ongkosnya bisa bergeser sedikit kalau data jalannya diperbarui.
 
 Data yang dipakai: 12 petak, 8 pembeli, 16 pengamatan NDVI simulasi per petak.
