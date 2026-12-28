@@ -16,7 +16,8 @@
 1. Buka https://sorageo.vercel.app di jendela penyamaran, tekan **Penjualan baru** kalau ada penjualan lama yang terbuka.
 2. Jalankan alurnya sekali sampai selesai, supaya server sudah aktif dan Gemini terbukti menjawab.
 3. Buka Telegram di samping browser kalau pesan penawaran mau ikut direkam. Tutup chat lain dan matikan notifikasi.
-4. Bagian agen: pilih **Biar agen yang memilih**, jangan pilih petak. Dengan cara ini Gemini membandingkan beberapa petak dan memanggil alat 14 kali saat diuji. Kalau petaknya sudah dipilih, hanya 1 kali.
+4. Bagian agen: pilih **Biar agen yang memilih**, jangan pilih petak. Dengan cara ini Gemini mengecek ke-12 petak dan biasanya memanggil alat 14 atau 15 kali. Sesekali hanya 3–6 kali. Kalau itu terjadi, ulangi rekaman supaya perbandingannya terlihat. Kalau petaknya sudah dipilih, hanya 1 kali.
+5. Setelah **Jalankan agen** ditekan, tunggu 5–15 detik. Isi jeda ini dengan narasi. Kalau lebih dari 20 detik, layanan Gemini sedang penuh. Coba lagi beberapa menit kemudian.
 
 ## Urutan rekaman
 
@@ -24,7 +25,7 @@
 | --- | --- | --- |
 | 0:00–0:15 | Peta 12 petak dan titik pembeli | Harga bawang merah jatuh saat panen bersamaan. Sora mencari pembeli sebelum panen |
 | 0:15–0:35 | Petak **Biar agen yang memilih**, tujuan dibiarkan, tekan **Jalankan agen** | Pengurus menulis tujuan. Agen yang menentukan petaknya |
-| 0:35–1:00 | Buka **Log agen**, gulir pelan sampai habis | Gemini memanggil data petak, perkiraan panen, harga, dan pembeli. Angkanya dihitung oleh kode |
+| 0:35–1:00 | Buka **Log agen**, gulir pelan sampai habis | Gemini mengecek perkiraan panen tiap petak, lalu memilih satu. Harga, pembeli, dan rute dihitung oleh kode |
 | 1:00–1:25 | Tahap **Penawaran**: tanggal panen dan rentangnya, grafik NDVI, rute, tekan **Ubah** pada satu pembeli, lalu kirim | Persetujuan pertama. Belum ada pembeli yang dihubungi sebelum tombol ini ditekan |
 | 1:25–2:00 | **Buka halaman pembeli** untuk dua pembeli: satu terima, satu tawar harga. Lalu **Lanjut tanpa menunggu** dan **Tutup dan lanjut** | Pembeli membalas dari tautannya sendiri tanpa akun. Penawaran yang tidak dijawab ditutup |
 | 2:00–2:20 | Tahap **Pesanan**: periksa balasan, tekan **Kunci pesanan**, kode `ORD-BRB-…` muncul | Persetujuan kedua. Pesanan baru sah setelah dikunci pengurus |

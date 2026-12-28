@@ -49,6 +49,9 @@ SALES_PATTERN = re.compile(
 # Agen baru mencari pembeli untuk panen yang masih cukup jauh, karena pembeli diberi waktu
 # sampai 72 jam untuk menjawab (OFFER_TTL_HOURS).
 MIN_LEAD_DAYS = 3
+# Galat 503 (model sedang penuh) biasanya hilang dalam hitungan detik, jadi giliran yang sama dicoba
+# lagi sebelum pindah ke model cadangan yang harus mengulang dari awal.
+BUSY_RETRY_DELAYS = (0.5, 1.5)
 
 RejectReason = Literal["off_topic", "other_commodity", "unknown_plot"]
 REJECT_MESSAGES: dict[RejectReason, str] = {
@@ -168,6 +171,26 @@ def _nearest_harvest(candidates: list[str], tools: PlannerTools) -> str:
     return min(candidates, key=lambda c: (forecasts[c].harvest_window_days if forecasts[c] else float("inf"), c))
 
 
+def _nearer_plot_note(chosen: str, goal: str, plot_codes: list[str], tools: PlannerTools) -> str | None:
+    """Catatan untuk Gemini bila ada petak andal yang panennya lebih dekat dari pilihannya.
+
+    Gemini sering salah saat membandingkan tanggal belasan petak, jadi pembandingannya dilakukan kode.
+    Keputusannya tetap di Gemini, karena tujuan operator bisa meminta petak lain, misalnya yang terluas.
+    """
+    known = tools.plots_by_code()
+    candidates = [c for c in plot_codes if c in known] or _plots_in_goal(goal, known) or sorted(known)
+    nearest = _nearest_harvest(candidates, tools)
+    forecast = tools.forecast(nearest)
+    if nearest == chosen or forecast is None or not forecast.is_reliable:
+        return None
+    days = (forecast.harvest_date - tools.today).days
+    return (
+        f"Baca lagi tujuan operator. Bila tujuannya meminta petak menurut ukuran lain, misalnya paling luas atau "
+        f"panen paling akhir, kirim ulang submit_plan dengan {chosen}. Bila tidak, kirim {nearest}: petak andal "
+        f"dengan panen terdekat, {days} hari lagi."
+    )
+
+
 class GeminiPlanner:
     def __init__(
         self,
@@ -193,12 +216,13 @@ class GeminiPlanner:
         prompt = planner_user_prompt(goal, plot_codes, tools.today.isoformat())
         contents: list[types.Content] = [types.Content(role="user", parts=[types.Part.from_text(text=prompt)])]
         called: list[str] = []
+        reviewed = False
         deadline = time.monotonic() + self._time_budget
 
         for _ in range(self._max_turns):
             if time.monotonic() > deadline:
                 raise PlannerError("waktu planner habis")
-            response = self._client.models.generate_content(model=self.model, contents=contents, config=config)
+            response = self._generate(contents, config)
             calls = response.function_calls or []
             if not calls:
                 raise PlannerError("Gemini tidak memanggil tool")
@@ -212,8 +236,14 @@ class GeminiPlanner:
                     raise PlannerError("Gemini menolak petak yang dipilih operator")
                 raise GoalRejected(reason)
             submit = next((c for c in calls if c.name == SUBMIT_PLAN), None)
+            note = None
             if submit is not None:
-                return self._validated(submit.args or {}, plot_codes, tools, [*called, SUBMIT_PLAN])
+                plan = self._validated(submit.args or {}, plot_codes, tools, [*called, SUBMIT_PLAN])
+                # Pilihan hanya dipertanyakan sekali. Jawaban kedua diterima apa adanya.
+                note = None if reviewed else _nearer_plot_note(plan.plot_code, goal, plot_codes, tools)
+                if note is None:
+                    return plan
+                reviewed = True
             if len(called) + len(calls) > self._max_tool_calls:
                 raise PlannerError("terlalu banyak pemanggilan tool")
 
@@ -222,10 +252,20 @@ class GeminiPlanner:
             parts = []
             for call in calls:
                 called.append(call.name)
-                result = tools.call(call.name, dict(call.args or {}))
+                result = {"error": note} if call.name == SUBMIT_PLAN else tools.call(call.name, dict(call.args or {}))
                 parts.append(types.Part.from_function_response(name=call.name, response=result, id=call.id))
             contents.append(types.Content(role="user", parts=parts))
         raise PlannerError("Gemini tidak menyelesaikan rencana")
+
+    def _generate(self, contents: list[types.Content], config: types.GenerateContentConfig) -> Any:
+        for delay in BUSY_RETRY_DELAYS:
+            try:
+                return self._client.models.generate_content(model=self.model, contents=contents, config=config)
+            except errors.ServerError as exc:
+                if exc.code != 503:
+                    raise
+                time.sleep(delay)
+        return self._client.models.generate_content(model=self.model, contents=contents, config=config)
 
     @staticmethod
     def _validated(args: dict[str, Any], plot_codes: list[str], tools: PlannerTools, called: list[str]) -> Plan:

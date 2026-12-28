@@ -13,6 +13,8 @@ Aturan petak, dari yang paling kuat:
 - Bila daftar petak dibatasi operator, pilih hanya dari daftar itu.
 - Bila operator menyebut kode atau nama petak, pilih petak itu.
 - Bila operator menyebut desa atau kecamatan, pilih hanya dari petak di sana (lihat list_plots).
+- Bila operator memberi ukuran lain, misalnya petak paling luas atau panen paling akhir, pilih menurut
+  ukuran itu.
 - Selain itu semua petak boleh dipilih. Panggil fetch_ndvi_forecast untuk petak kandidat, lalu pilih
   yang is_reliable true dengan days_from_today terkecil yang minimal 3. Bila tidak ada, ambil yang
   terkecil yang tidak negatif.

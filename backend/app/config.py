@@ -16,8 +16,8 @@ class Settings(BaseSettings):
     database_url: str = ""
     gemini_api_key: str = ""
     # Boleh lebih dari satu, dipisah koma, dicoba berurutan. Bila semuanya gagal, planner deterministik dipakai.
-    # Per 26 Des 2026 gemini-4-hydrogen tidak menjawab dalam 45 detik, jadi tidak dipakai.
-    gemini_model: str = "gemini-3.5-flash-lite,gemini-4-helium"
+    # Per 28 Des 2026 gemini-4-hydrogen dan gemini-4-helium sering tidak menjawab dalam 15 detik, jadi tidak dipakai.
+    gemini_model: str = "gemini-3.5-flash-lite,gemini-3.1-flash-lite"
     gemini_timeout_seconds: float = 15
     osrm_base_url: str = "https://router.project-osrm.org"
 

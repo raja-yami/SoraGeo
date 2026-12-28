@@ -13,6 +13,8 @@ Dokumen ini merangkum alur kerja agentic **Sora (SoraGeo)** untuk kebutuhan prop
 
 Gemini hanya memilih petak dan jenis pembeli. Tanggal panen, jumlah, harga, jarak, dan ongkos kirim dihitung oleh kode. Pengiriman penawaran berjalan setelah pengurus menyetujui Gate 1.
 
+Pilihan petak Gemini diperiksa sekali oleh kode. Bila ada petak andal yang panennya lebih dekat, Gemini diberi tahu lalu memilih ulang. Pilihan keduanya diterima, karena tujuan pengurus bisa memakai ukuran lain, misalnya petak paling luas. Pemeriksaan ini dibuat karena Gemini beberapa kali salah membandingkan tanggal 12 petak saat diuji.
+
 ## Alur kerja pengguna
 
 ![Alur kerja pengurus, agen, dan pembeli](images/alur.png)

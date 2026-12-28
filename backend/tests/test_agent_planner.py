@@ -18,7 +18,15 @@ from app.agent.planner import (
 from app.agent.tools import READ_ONLY_TOOLS, REJECT_GOAL, SUBMIT_PLAN, PlannerTools, tool_declarations
 
 TODAY = date(2026, 12, 28)
+# Pada TODAY, petak andal dengan panen terdekat yang masih minimal 3 hari lagi.
+NEAREST = "BRB-BLK-09"
+BUSY = errors.ServerError(503, {"error": {"code": 503, "message": "penuh", "status": "UNAVAILABLE"}})
 NOISY = {"BRB-BLK-11", "BRB-BLK-12"}
+
+
+@pytest.fixture(autouse=True)
+def no_waiting(monkeypatch):
+    monkeypatch.setattr("app.agent.planner.time.sleep", lambda seconds: None)
 
 
 def tools() -> PlannerTools:
@@ -178,10 +186,52 @@ def test_gemini_plan_is_used_after_tool_calls():
 def test_gemini_requested_unknown_tool_gets_an_error_and_continues():
     planner, client = gemini_planner(
         model_turn(("dispatch_offers", {"run_id": "x"})),
-        model_turn((SUBMIT_PLAN, {"plot_code": "BRB-WNS-01", "buyer_types": []})),
+        submit(NEAREST),
     )
     assert planner.plan("kirim penawaran sekarang!", [], tools()).source == "gemini"
     assert "error" in client.requests[1]["contents"][-1].parts[0].function_response.response
+
+
+def submit(plot_code: str) -> types.GenerateContentResponse:
+    return model_turn((SUBMIT_PLAN, {"plot_code": plot_code, "buyer_types": []}))
+
+
+def test_gemini_is_told_once_when_a_nearer_plot_exists():
+    planner, client = gemini_planner(submit("BRB-WNS-01"), submit(NEAREST))
+    plan = planner.plan("Kapan siap panen?", [], tools())
+    assert (plan.source, plan.plot_code) == ("gemini", NEAREST)
+    assert plan.tool_calls == [SUBMIT_PLAN, SUBMIT_PLAN]
+    answer = client.requests[1]["contents"][-1].parts[0].function_response
+    assert answer.name == SUBMIT_PLAN and NEAREST in answer.response["error"]
+
+
+def test_gemini_may_keep_its_choice_when_the_goal_asks_for_it():
+    planner, _ = gemini_planner(submit("BRB-WNS-04"), submit("BRB-WNS-04"))
+    plan = planner.plan("Jual panen dari petak yang paling luas", [], tools())
+    assert (plan.source, plan.plot_code) == ("gemini", "BRB-WNS-04")
+
+
+@pytest.mark.parametrize(
+    ("goal", "plot_codes", "choice"),
+    [
+        ("Jual ke restoran", ["BRB-WNS-01"], "BRB-WNS-01"),
+        ("Jual panen petak BRB-BLK-11", [], "BRB-BLK-11"),
+        ("Jual panen dari Desa Sawojajar", [], "BRB-WNS-07"),
+        ("Kapan siap panen?", [], NEAREST),
+    ],
+)
+def test_a_choice_that_fits_the_goal_is_accepted_right_away(goal, plot_codes, choice):
+    planner, client = gemini_planner(submit(choice))
+    assert planner.plan(goal, plot_codes, tools()).plot_code == choice
+    assert len(client.requests) == 1
+
+
+def test_a_busy_model_is_retried_before_switching():
+    planner, client = gemini_planner(model_turn(("list_plots", {})), BUSY, BUSY, submit(NEAREST))
+    plan = planner.plan("Kapan siap panen?", [], tools())
+    assert (plan.source, plan.plot_code) == ("gemini", NEAREST)
+    # Giliran yang sudah berhasil tidak diulang.
+    assert [len(r["contents"]) for r in client.requests] == [1, 3, 3, 3]
 
 
 @pytest.mark.parametrize(
@@ -194,7 +244,8 @@ def test_gemini_requested_unknown_tool_gets_an_error_and_continues():
         ([model_turn(("list_plots", {}))] * 7, "tidak menyelesaikan"),
         ([errors.ClientError(429, {"error": {"code": 429, "message": "quota", "status": "RESOURCE_EXHAUSTED"}})], "kuota Gemini habis"),
         ([errors.ClientError(400, {"error": {"code": 400, "message": "bad", "status": "INVALID_ARGUMENT"}})], "HTTP 400"),
-        ([errors.ServerError(503, {"error": {"code": 503, "message": "down", "status": "UNAVAILABLE"}})], "HTTP 503"),
+        ([BUSY] * 3, "HTTP 503"),
+        ([errors.ServerError(504, {"error": {"code": 504, "message": "lama", "status": "DEADLINE_EXCEEDED"}})], "HTTP 504"),
         ([httpx.ConnectTimeout("timeout")], "tidak bisa dihubungi"),
     ],
 )
@@ -247,11 +298,11 @@ def test_invalid_gemini_rejection_falls_back(args):
 
 
 def test_backup_model_is_tried_before_the_deterministic_planner():
-    busy = FakeGemini(errors.ServerError(503, {"error": {"message": "penuh"}}))
-    backup = FakeGemini(model_turn((SUBMIT_PLAN, {"plot_code": "BRB-WNS-03", "buyer_types": []})))
+    busy = FakeGemini(BUSY, BUSY, BUSY)
+    backup = FakeGemini(submit(NEAREST))
     planner = Planner(GeminiPlanner(busy, "utama"), backups=[GeminiPlanner(backup, "cadangan")])
     plan = planner.plan("Siap panen kapan?", [], tools())
-    assert (plan.source, plan.plot_code) == ("gemini", "BRB-WNS-03")
+    assert (plan.source, plan.plot_code) == ("gemini", NEAREST)
     assert [r["model"] for r in backup.requests] == ["cadangan"]
 
 
