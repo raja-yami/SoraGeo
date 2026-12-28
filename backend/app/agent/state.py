@@ -35,3 +35,5 @@ class AgentState(TypedDict, total=False):
     plot: dict[str, Any] | None
     ndvi_series: list[dict[str, Any]]
     logistics: dict[str, Any] | None
+    # Hasil Penilai_Waktu_Jual terakhir (SaleTiming.to_state), checked_at "draft" atau "gate_1".
+    sale_window: dict[str, Any] | None

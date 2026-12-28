@@ -11,7 +11,7 @@ Dokumen ini merangkum alur kerja agentic **Sora (SoraGeo)** untuk kebutuhan prop
 
 ![Arsitektur sistem: dasbor dan halaman pembeli di Vercel, backend FastAPI di Railway, PostgreSQL dan PostGIS di Supabase](images/arsitektur.png)
 
-Gemini hanya memilih petak dan jenis pembeli. Tanggal panen, jumlah, harga, jarak, dan ongkos kirim dihitung oleh kode. Pengiriman penawaran berjalan setelah pengurus menyetujui Gate 1.
+Gemini hanya memilih petak dan jenis pembeli. Tanggal panen, jumlah, harga, jarak, dan ongkos kirim dihitung oleh kode. Pengiriman penawaran berjalan setelah pengurus menyetujui Gate 1, dan hanya bila tanggal perkiraan panennya belum lewat.
 
 Pilihan petak Gemini diperiksa sekali oleh kode. Bila ada petak andal yang panennya lebih dekat, Gemini diberi tahu lalu memilih ulang. Pilihan keduanya diterima, karena tujuan pengurus bisa memakai ukuran lain, misalnya petak paling luas. Pemeriksaan ini dibuat karena Gemini beberapa kali salah membandingkan tanggal 12 petak saat diuji.
 
@@ -28,10 +28,14 @@ flowchart TD
     C --> D["Quant: NDVI Curve Fitting & Prediction Interval"]
     D --> E{"Uncertainty Guardrail\n(Melebihi Threshold?)"}
     E -- "Ya (Noisy / Tinggi)" --> F["Blokir Penawaran & Buat Tiket field_verification\nstatus: rejected_uncertainty"]
-    E -- "Tidak (Aman)" --> G["Optimizer Alokasi & Rute (OSRM + Fallback)"]
+    E -- "Tidak (Aman)" --> T{"Validasi Tanggal Panen #1\n(Sudah Lewat dari Hari Ini WIB?)"}
+    T -- "Ya (Sudah Lewat)" --> F
+    T -- "Tidak (Belum Lewat, Peringatan bila 0-2 Hari Lagi)" --> G["Optimizer Alokasi & Rute (OSRM + Fallback)"]
     G --> H["Approval Gate 1 (HITL Interrupt #1)\nstatus: waiting_gate_1"]
     H -- "reject" --> X["Dibatalkan\nstatus: cancelled"]
-    H -- "approve" --> I["Kirim Penawaran, 1 Token per Pembeli\nstatus: waiting_buyer"]
+    H -- "approve" --> V{"Validasi Tanggal Panen #2\n(Sudah Lewat saat Disetujui?)"}
+    V -- "Ya (Sudah Lewat)" --> R["Tahan Tanpa Penawaran & Buat Tiket field_verification\nstatus: rejected_uncertainty"]
+    V -- "Tidak" --> I["Kirim Penawaran, 1 Token per Pembeli\nstatus: waiting_buyer"]
     I --> J["Webhook: POST /api/webhooks/buyer-reply"]
     J --> M{"Semua Membalas\natau Admin Lanjut?"}
     M -- "Belum" --> I
@@ -41,13 +45,31 @@ flowchart TD
 ```
 
 ## Siklus Status Agent Run
-`running` → (`rejected_uncertainty` | `waiting_gate_1`) → (`cancelled` | `waiting_buyer`) → `waiting_gate_2` → (`cancelled` | `completed`).
+`running` → (`rejected_uncertainty` | `waiting_gate_1`) → (`cancelled` | `rejected_uncertainty` | `waiting_buyer`) → `waiting_gate_2` → (`cancelled` | `completed`).
+
+`rejected_uncertainty` sesudah `waiting_gate_1` terjadi bila tanggal perkiraan panen sudah lewat saat Gate 1 disetujui.
 
 ## Komponen Kunci
 - **State Persistence:** `PostgresSaver` menyimpan checkpoint graf sehingga eksekusi dapat dijeda dan dilanjutkan di dua interrupt gate.
 - **Uncertainty Guardrail:** Conditional edge mendeteksi petak dengan lebar *prediction interval* NDVI tinggi (mis. `BRB-BLK-11` noisy pada seed). Jika melewati ambang aman, agen otomatis memblokir penawaran, mengubah status menjadi `rejected_uncertainty`, dan menerbitkan tiket verifikasi lapangan (`action_required: "field_verification"`, kode `VER-...`) tanpa melanjutkan ke Approval Gate 1.
+- **Validasi Tanggal Panen:** Forecast yang lolos guardrail dinilai lagi dari sisa hari `d`, yaitu titik estimasi `harvest_date` dikurangi hari ini (WIB). Penilaiannya dilakukan fungsi murni di `backend/app/quant/sale_window.py` yang tidak membaca jam, database, atau jaringan. Bila `d` kurang dari 0, penawaran ditahan. Bila 0–2 hari, log memberi peringatan dan run tetap lanjut. Bila 3 hari atau lebih, alurnya sama seperti sebelumnya. Penilaian ini dijalankan di dua titik:
+  - Validasi #1 di node `predict_harvest_stats`, sebelum alokasi pembeli. Tanggal yang sudah lewat diarahkan ke `uncertainty_guardrail`, jadi run berakhir di `rejected_uncertainty` tanpa Gate 1.
+  - Validasi #2 di node `approval_gate_1`, sesudah admin menyetujui dan sebelum `dispatch_offers`. Saat di-resume, LangGraph menjalankan ulang node ini dari awal, jadi yang dipakai selalu tanggal saat persetujuan diproses, juga sesudah server restart. Bila sudah lewat, run berakhir di `rejected_uncertainty` tanpa penawaran dan tanpa notifikasi Telegram. Penolakan Gate 1 tetap membatalkan run, dan Gate 2 tidak menilai tanggal lagi.
+  - Jam agen diberikan lewat `build_agent_graph(clock=...)`. Bawaannya `now_wib`, yang dicari ulang setiap kali jam dibaca, jadi tes bisa menyematkan tanggal. Tanggal di log, alasan, dan tiket berasal dari jam yang sama.
+  - Penahanan memakai status, `uncertainty_alert`, dan nama step `trace_logs` yang sudah ada, jadi dashboard menampilkannya seperti penahanan karena data berawan. Alasannya ditulis berbeda dan tidak menyebut interval atau derau.
 - **Menunggu Pembeli:** Node `await_buyer_replies` memakai `interrupt()` sebagai jeda, bukan sebagai gerbang persetujuan. Webhook melanjutkannya dengan id interrupt itu, sehingga balasan pembeli tidak bisa terbaca sebagai persetujuan Gate 2. Pengiriman penawaran tidak didaftarkan sebagai tool Gemini.
 - **Dual Human-in-the-Loop:** Operator memvalidasi/mengedit estimasi & alokasi sebelum pengiriman penawaran (Gate 1, `POST /api/agent/runs/{run_id}/approve-gate-1`), lalu mengunci pesanan akhir setelah semua respon pembeli masuk melalui `POST /api/webhooks/buyer-reply` (Gate 2, `POST /api/agent/runs/{run_id}/approve-gate-2`).
+
+Validasi tanggal panen tidak menggantikan pemeriksaan lain. Tabel ini memisahkan apa yang diperiksa di tiap tempat:
+
+| Hal | Yang diperiksa | Tempat |
+| --- | --- | --- |
+| Ketidakpastian statistik | Lebar interval 95% tanggal panen, ambang ±3 hari | `backend/app/quant/ndvi_forecast.py` dan node `uncertainty_guardrail` |
+| Kelayakan waktu jual | Sisa hari dari hari ini (WIB) ke tanggal perkiraan panen | `backend/app/quant/sale_window.py`, dipanggil di `predict_harvest_stats` dan `approval_gate_1` |
+| Masa berlaku penawaran | 72 jam sejak penawaran dikirim. Balasan sesudahnya ditolak dengan `OFFER_EXPIRED` | `backend/app/offers/` |
+| Ketersediaan hasil panen di lapangan | Belum ada datanya di sistem. Hanya bisa dipastikan lewat cek lapangan | Tiket `field_verification` |
+
+Tanggal perkiraan yang sudah lewat tidak berarti bawang sudah dipanen atau terjual. Alasan penahanan menyebut bahwa statusnya belum diketahui dan perlu dicek.
 
 ## Model perkiraan panen
 
@@ -96,3 +118,5 @@ Kode ada di `backend/app/quant/optimizer.py`.
 - Model sudah diuji balik pada 1.200 siklus tanam pendek di citra Sentinel-2 asli, satu piksel per siklus. Lima hari sebelum panen, perkiraannya rata-rata meleset 4,8 hari, dan interval 95% baru memuat 68% kejadian. Hari panen di uji ini ditaksir dari penurunan NDVI, bukan catatan petani. Karena itu model perlu dikalibrasi dengan catatan tanam dan panen koperasi sebelum dipakai untuk data asli.
 - Biaya angkut (Rp150 per kg ditambah Rp15 per kg per km) dan satu truk 2.500 kg per pengiriman masih asumsi. Produktivitas memakai rata-rata Jawa Tengah, bukan catatan petaknya.
 - Harga acuan masih data contoh, belum diambil dari PIHPS atau Panel Harga Pangan.
+- Tidak ada jalur bagi pengurus untuk tetap mengirim penawaran bila tanggal perkiraan panen sudah lewat. Pengurus perlu mengecek lapangan, lalu membuat run baru setelah data petak diperbarui.
+- Peringatan untuk panen 0–2 hari lagi tidak menahan penawaran. Penawaran tetap dikirim walaupun pembeli punya kurang dari 3 hari untuk membalas sebelum tanggal perkiraan panen.
