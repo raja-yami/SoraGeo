@@ -9,7 +9,15 @@ const MIN_DAYS_EACH_SIDE = 8;
 // Pembeli punya waktu 72 jam untuk membalas (OFFER_TTL_HOURS di backend).
 const REPLY_DAYS = 3;
 
-export function HarvestWindow({ forecast }: { forecast: ForecastData }) {
+interface HarvestWindowProps {
+  forecast: ForecastData;
+  showTimingNote?: boolean;
+}
+
+export function HarvestWindow({
+  forecast,
+  showTimingNote = true,
+}: HarvestWindowProps) {
   const margin = forecast.harvest_window_days;
   const side = Math.max(MIN_DAYS_EACH_SIDE, Math.ceil(margin) + 1);
   const dayCount = side * 2 + 1;
@@ -46,7 +54,7 @@ export function HarvestWindow({ forecast }: { forecast: ForecastData }) {
           atau lebih lambat
         </span>
       </figcaption>
-      {forecast.is_reliable && (
+      {showTimingNote && forecast.is_reliable && (
         <TimingNote daysLeft={daysUntil(forecast.harvest_date)} />
       )}
 

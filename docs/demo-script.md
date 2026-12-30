@@ -1,6 +1,6 @@
 # Skenario Video Demo
 
-> **Status:** Alurnya sudah dicoba di https://sorageo.vercel.app pada 27 Desember 2026. Angkanya mengikuti data contoh di `db/seed.sql`. Durasi tiap bagian masih rencana, ukur lagi saat latihan.
+> **Status:** Alurnya sudah dicoba di https://sorageo.vercel.app, terakhir pada 31 Desember 2026 setelah PR #15 dipasang. Angkanya mengikuti data contoh di `db/seed.sql`. Durasi tiap bagian masih rencana, ukur lagi saat latihan.
 
 ## Aturan dari guidebook
 
@@ -17,7 +17,7 @@
 2. Jalankan alurnya sekali sampai selesai, supaya server sudah aktif dan Gemini terbukti menjawab.
 3. Buka Telegram di samping browser kalau pesan penawaran mau ikut direkam. Tutup chat lain dan matikan notifikasi.
 4. Bagian agen: pilih **Biar agen yang memilih**, jangan pilih petak. Dengan cara ini Gemini mengecek ke-12 petak dan biasanya memanggil alat 14 atau 15 kali. Sesekali hanya 3–6 kali. Kalau itu terjadi, ulangi rekaman supaya perbandingannya terlihat. Kalau petaknya sudah dipilih, hanya 1 kali.
-5. Setelah **Jalankan agen** ditekan, tunggu 5–15 detik. Isi jeda ini dengan narasi. Kalau lebih dari 20 detik, layanan Gemini sedang penuh. Coba lagi beberapa menit kemudian.
+5. Setelah **Jalankan agen** ditekan, tunggu 5–18 detik. Isi jeda ini dengan narasi. Kalau lebih dari 25 detik, layanan Gemini sedang penuh. Coba lagi beberapa menit kemudian.
 
 ## Urutan rekaman
 
@@ -48,7 +48,15 @@ Dibaca dari aplikasi online pada 27 Desember 2026, setelah model panen, armada, 
 | Ongkos kirim | Rp1.055.520 | Rp996.495 | 0 |
 | Rute | 60,2 km, 56 menit | 60,9 km, 57 menit | Tidak ada |
 
-Pakai `BRB-WNS-01` untuk poster dan proposal. Kalau agen yang memilih, hasilnya bergantung pada hari perekaman, karena agen mencari panen terdekat yang masih minimal 3 hari lagi. Pada 30 dan 31 Desember, petak itu seharusnya `BRB-WNS-02`. Saat merekam 30 Desember, jangan memilih `BRB-WNS-05` secara langsung. Panennya 30 Desember, jadi log memberi peringatan pada hari itu, dan sesudahnya penawarannya ditahan.
+Pakai `BRB-WNS-01` untuk poster dan proposal. Kalau agen yang memilih, hasilnya bergantung pada hari perekaman, karena agen mencari panen terdekat yang masih minimal 3 hari lagi. Petak yang seharusnya dipilih:
+
+| Hari merekam | Petak | Panen |
+| --- | --- | --- |
+| 31 Desember | `BRB-WNS-02` | 3 Januari 2027 |
+| 1–2 Januari | `BRB-WNS-07` | 5 Januari 2027 |
+| 3–6 Januari | `BRB-WNS-01` | 11 Januari 2027 |
+
+Jangan memilih petak yang panennya sudah lewat, misalnya `BRB-WNS-05` (30 Desember), kecuali memang ingin memperlihatkan penahanannya.
 
 Selama penjurian, tanggal panen petak contoh satu per satu akan lewat. Petak yang dipilih langsung sesudah tanggal perkiraan panennya lewat akan ditahan dengan tiket cek lapangan, karena belum diketahui apakah bawangnya sudah dipanen atau masih di lahan. Untuk `BRB-WNS-01`, ini berlaku sesudah 11 Januari 2027. Draf yang dibuat lebih awal juga ditahan bila Gate 1 baru disetujui sesudah tanggal itu. Pada 9–11 Januari, penawaran petak itu masih bisa dikirim, tetapi log memberi peringatan karena pembeli punya kurang dari 3 hari untuk membalas. Lima petak lain panen 17–24 Januari, jadi pilihan otomatis tetap punya petak yang panennya minimal 3 hari lagi sampai 19 Januari. Hal ini dijaga tes. Untuk demo langsung di final 17 Januari, pakai **Biar agen yang memilih**. Hasilnya seharusnya `BRB-WNS-06`, panen 21 Januari.
 
