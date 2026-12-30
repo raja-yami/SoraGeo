@@ -26,6 +26,7 @@ Bagian manual, dari jendela penyamaran, sekali di laptop dan sekali di HP:
 | 12 | Di tahap **Pesanan**, hapus centang satu pembeli lalu kunci | Jumlah dan nilai turun, dan pembeli itu tidak ada di pesanan |
 | 13 | Jalankan petak `BRB-BLK-11` | **Penawaran ditahan**, ada nomor tiket dan daftar cek lapangan, tidak ada tautan pembeli |
 | 14 | Tulis tujuan "Jual cabai rawit ke pasar", jalankan | Muncul alasan penolakan, dan tujuannya masih bisa diubah |
+| 15 | Jalankan petak yang tanggal panennya sudah lewat, misalnya `BRB-WNS-05` sejak 31 Desember | **Penawaran ditahan**. Alasannya menyebut tanggal yang sudah lewat, ada nomor tiket, dan tidak ada tautan pembeli |
 
 Kalau penjualan berhenti di tahap **Balasan** padahal semua pembeli sudah menjawab, ikuti [langkah pemulihannya](demo-script.md#kalau-macet-di-menunggu-balasan-pembeli).
 
@@ -49,3 +50,4 @@ Hasilnya harus kosong, kecuali alamat database lokal di CI dan `.env.example`.
 | 27 Des 2026, malam | `main` setelah PR #10 | `smoke_test.py` 4 dari 4. Backend di-deploy ulang saat sebuah penjualan berhenti di Gate 1, lalu penjualan itu disetujui dan sampai terkunci. Log mencatat alamat IP publik pengguna, bukan lagi alamat proxy |
 | 27 Des 2026, malam | Backend lokal dengan layanan luar dimatikan | OSRM tidak terjangkau: jarak memakai Haversine, 22 detik. Kunci Gemini salah: petak dipilih aturan biasa, 8 detik. Keduanya tidak terjangkau: tetap sampai Gate 1, 47 detik |
 | 28 Des 2026, siang | `main` setelah PR #13, di https://sorageo.vercel.app, backend dan data contoh baru | pytest 187 lolos di CI. Urutan video dicoba lewat browser tanpa galat di konsol: agen memilih petak, 8 penawaran dikirim, satu pembeli menerima, satu menawar, lanjut tanpa menunggu, pesanan terkunci, lalu petak `BRB-BLK-11` ditahan. Waktu tunggunya: agen 9–14 detik, kirim 10 detik, pindah ke tahap Pesanan 6 detik, kunci 7 detik |
+| 31 Des 2026, dini hari | `main` setelah PR #15, di https://sorageo.vercel.app, backend baru | pytest 256 lolos di CI. Lewat browser tanpa galat di konsol: agen memilih petak yang benar 2 dari 2 kali, 8 penawaran dikirim, satu pembeli menerima, satu menawar, lanjut tanpa menunggu, pesanan terkunci, dan petak `BRB-BLK-11` ditahan. Petak `BRB-WNS-05` yang panennya lewat satu hari juga ditahan, dengan alasan dan tiketnya. Waktu tunggunya: agen 16–18 detik, kirim 7 detik, pindah ke tahap Pesanan 5 detik, kunci 3 detik |

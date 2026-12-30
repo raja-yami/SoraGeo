@@ -27,24 +27,25 @@ export function RejectedOutcome({ forecast, alert }: RejectedOutcomeProps) {
         Penawaran ditahan, cek petak dulu
       </h2>
       {forecast && (
-        <>
-          <p className="mt-1 text-slate-700">
-            {forecast.plot_name},{" "}
-            <span className="whitespace-nowrap">{forecast.plot_code}</span>
-          </p>
-          <div className="mt-5 space-y-6">
-            <HarvestWindow forecast={forecast} />
-            <NdviChart
-              plotCode={forecast.plot_code}
-              expectedHarvestDate={forecast.harvest_date}
-            />
-          </div>
-        </>
+        <p className="mt-1 text-slate-700">
+          {forecast.plot_name},{" "}
+          <span className="whitespace-nowrap">{forecast.plot_code}</span>
+        </p>
       )}
-      <p className="mt-5">{alert.reason}</p>
+      <p className="mt-4">{alert.reason}</p>
       <p className="mt-2 text-slate-700">
         Tidak ada pembeli yang dihubungi untuk petak ini.
       </p>
+      {forecast && (
+        <div className="mt-6 space-y-6">
+          {/* Alasan di atas sudah menyebut tanggal yang lewat, jadi catatannya tidak diulang. */}
+          <HarvestWindow forecast={forecast} showTimingNote={false} />
+          <NdviChart
+            plotCode={forecast.plot_code}
+            expectedHarvestDate={forecast.harvest_date}
+          />
+        </div>
+      )}
 
       <h3 className="mt-7 text-lg font-semibold">
         Yang perlu dicek di lapangan
