@@ -529,6 +529,9 @@ test("F-14 refresh before ID retains warning only, late ID restores status", asy
   const refreshed = setup();
   refreshed.render(); await flush(); refreshed.render();
   assert.match(refreshed.text(), /penjualan ganda/);
+  assert.match(refreshed.text(), /ID permintaan tidak tersedia/);
+  assert.doesNotMatch(refreshed.text(), /Kembali ke formulir/);
+  assert.equal(refreshed.find(p => p.onSubmit), undefined);
   assert.deepEqual([...storage.values()], ["pending"]);
   assert.equal(posts.length, 1);
   release(Response.json({ ...previous, allocations: [allocation] }));
@@ -875,6 +878,7 @@ test("F-16 Gate 1 with 120 kg and missing volume or confidence bounds", () => {
 test("F-13/14 recover creation by request ID after reload without POST replay", async () => {
   const storage = new Map(), calls = [];
   const id = "a5f32141-f9f0-44fc-9ff8-c56a08bd03be";
+  let visibleToGet = false;
   const setup = () => harness("Dashboard", { initialRunId: null }, {
     storage, crypto: { randomUUID: () => id },
     async fetch(url, init) {
@@ -884,6 +888,7 @@ test("F-13/14 recover creation by request ID after reload without POST replay", 
       }
       if (url.endsWith("/runs/" + id)) {
         calls.push("GET");
+        if (!visibleToGet) return Response.json({ error_code: "RUN_NOT_FOUND" }, { status: 404 });
         return Response.json({ ...previous, run_id: id, allocations: [allocation] });
       }
       return Response.json({ features: [] });
@@ -895,8 +900,18 @@ test("F-13/14 recover creation by request ID after reload without POST replay", 
   const reload = setup();
   reload.render(); await flush(); reload.render();
   await reload.manual()(); reload.render();
-  assert.deepEqual(calls, [id, "GET"]);
-  assert.equal(reload.stage().run.run_id, id);
+  assert.match(reload.text(), /Status belum tersedia/);
+  assert.doesNotMatch(reload.text(), /Kembali ke formulir/);
+  assert.equal(reload.find(p => p.onSubmit), undefined);
+  assert.equal(storage.get("sora:creating"), "pending:" + id);
+
+  const reopened = setup();
+  reopened.render(); await flush(); reopened.render();
+  assert.equal(reopened.find(p => p.onSubmit), undefined);
+  visibleToGet = true;
+  await reopened.manual()(); reopened.render();
+  assert.deepEqual(calls, [id, "GET", "GET"]);
+  assert.equal(reopened.stage().run.run_id, id);
   assert.equal(storage.get("sora:creating"), "");
 });
 
