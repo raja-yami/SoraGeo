@@ -66,19 +66,29 @@ interface NumberFieldProps {
   label: string;
   value: number;
   onChange: (value: number) => void;
+  setInvalid: (id: string, invalid: boolean) => void;
   decimals?: number;
   error?: string | null;
   hint?: string | null;
 }
 
-// Rapikan ketikan menjadi "1.234,5". Titik selalu berarti ribuan, koma berarti desimal.
-function tidyNumber(text: string, decimals: number): string {
-  const [whole, ...rest] = text.replace(/[^\d,]/g, "").split(",");
-  const digits = whole.slice(0, 6);
-  const grouped = digits && Number(digits).toLocaleString("id-ID");
-  return decimals > 0 && rest.length > 0
-    ? `${grouped || "0"},${rest.join("").slice(0, decimals)}`
-    : grouped;
+// Jangan hapus pemisah sebelum formatnya dipastikan benar.
+export function parseAmount(text: string, decimals: number): number | null {
+  if (text === "") return 0;
+  if (!/^(?:\d+|[1-9]\d{0,2}(?:\.\d{3})+)(?:,\d+)?$/.test(text)) return null;
+  const [whole, fraction = ""] = text.split(",");
+  const digits = whole.replaceAll(".", "");
+  if (digits.length > 7 || fraction.length > decimals) return null;
+  const value = Number(digits + "." + fraction);
+  return value <= 1_000_000 ? value : null;
+}
+
+export function useNumberErrors() {
+  const [errors, setErrors] = useState<Record<string, boolean>>({});
+  function setInvalid(id: string, invalid: boolean) {
+    setErrors((current) => ({ ...current, [id]: invalid }));
+  }
+  return { errors, setInvalid, hasErrors: Object.values(errors).some(Boolean) };
 }
 
 // Sengaja bukan type="number": "33.000" akan terbaca sebagai 33.
@@ -87,17 +97,20 @@ export function NumberField({
   label,
   value,
   onChange,
+  setInvalid,
   decimals = 0,
   error = null,
   hint = null,
 }: NumberFieldProps) {
   // Teks yang sedang diketik disimpan terpisah, supaya "12," tidak langsung berubah jadi "12".
   const [draft, setDraft] = useState<string | null>(null);
-  const formatted =
-    value === 0
-      ? ""
-      : value.toLocaleString("id-ID", { maximumFractionDigits: decimals });
-  const message = error ?? hint;
+  const formatted = value.toLocaleString("id-ID", { maximumFractionDigits: decimals });
+  const invalid = draft !== null && parseAmount(draft, decimals) === null;
+  const message = invalid
+    ? decimals
+      ? "Maksimal 1.000.000 kg. Gunakan koma, misalnya 12,5 atau 12,25."
+      : "Isi rupiah bulat hingga 1.000.000, misalnya 33.000."
+    : error ?? hint;
   return (
     <div>
       <label htmlFor={id} className="text-sm font-medium">
@@ -110,19 +123,23 @@ export function NumberField({
         autoComplete="off"
         value={draft ?? formatted}
         onChange={(event) => {
-          const text = tidyNumber(event.target.value, decimals);
+          const text = event.target.value;
+          const amount = parseAmount(text, decimals);
           setDraft(text);
-          onChange(Number(text.replaceAll(".", "").replace(",", ".")));
+          setInvalid(id, amount === null);
+          if (amount !== null) onChange(amount);
         }}
-        onBlur={() => setDraft(null)}
-        aria-invalid={error !== null}
+        onBlur={() => {
+          if (!invalid) setDraft(null);
+        }}
+        aria-invalid={invalid || error !== null}
         aria-describedby={message ? `${id}-message` : undefined}
         className={`${textInput} mt-1 tabular-nums`}
       />
       {message && (
         <p
           id={`${id}-message`}
-          className={`mt-1 text-sm ${error ? "text-red-800" : "text-amber-900"}`}
+          className={`mt-1 text-sm ${invalid || error ? "text-red-800" : "text-amber-900"}`}
         >
           {message}
         </p>

@@ -1,7 +1,7 @@
 "use client";
 
 // Halaman pembeli: baca penawaran, lalu terima, tawar, atau tolak satu kali.
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, getOffer, sendBuyerReply } from "../lib/api";
 import {
   formatCommodity,
@@ -21,6 +21,7 @@ import {
   NoteRow,
   NoteTotal,
   NumberField,
+  useNumberErrors,
   primaryButton,
   secondaryButton,
   textInput,
@@ -48,16 +49,28 @@ const REPLY_TITLES: Record<BuyerReplyAction, string> = {
 
 const NOTE_MAX_LENGTH = 300;
 
+export function offerState(offer: PublicOffer, now: number) {
+  if (offer.reply || offer.state === "replied") return "replied";
+  if (offer.state === "closed" || offer.state === "expired") return offer.state;
+  if (offer.state !== "open") return "unknown";
+  const deadline = Date.parse(offer.expires_at);
+  if (!Number.isFinite(deadline)) return "unknown";
+  return now >= deadline ? "expired" : "open";
+}
+
 export function BuyerReplyPortal({ token }: { token: string }) {
   const [offer, setOffer] = useState<PublicOffer | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const revision = useRef(0);
   const load = useCallback(async () => {
+    const current = ++revision.current;
     setLoadError(null);
     try {
-      setOffer(await getOffer(token));
+      const next = await getOffer(token);
+      if (current === revision.current) setOffer(next);
     } catch (error) {
-      setLoadError(messageOf(error));
+      if (current === revision.current) setLoadError(messageOf(error));
     }
   }, [token]);
 
@@ -65,7 +78,16 @@ export function BuyerReplyPortal({ token }: { token: string }) {
     void load();
   }, [load]);
 
-  if (loadError) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!offer || offer.state !== "open") return;
+    const delay = Date.parse(offer.expires_at) - Date.now();
+    if (!Number.isFinite(delay)) return;
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, delay));
+    return () => clearTimeout(timer);
+  }, [offer]);
+
+  if (loadError && !offer) {
     return (
       <div role="alert">
         <h1 className="text-2xl font-semibold">
@@ -89,21 +111,26 @@ export function BuyerReplyPortal({ token }: { token: string }) {
   return (
     <>
       <OfferNote offer={offer} />
-      {offer.state === "open" ? (
+      {loadError && <ErrorNote>{loadError}</ErrorNote>}
+      {offerState(offer, now) === "open" ? (
         <ReplyForm
           token={token}
           offer={offer}
-          onReplied={setOffer}
+          onReplied={(result) => {
+            revision.current++;
+            setLoadError(null);
+            setOffer(result);
+          }}
           onOutdated={load}
         />
       ) : (
-        <OfferResult offer={offer} />
+        <OfferResult offer={offer} now={now} />
       )}
     </>
   );
 }
 
-function OfferNote({ offer }: { offer: PublicOffer }) {
+export function OfferNote({ offer }: { offer: PublicOffer }) {
   return (
     <section aria-labelledby="offer-title">
       <h1 id="offer-title" className="text-2xl font-semibold">
@@ -125,7 +152,7 @@ function OfferNote({ offer }: { offer: PublicOffer }) {
             />
           )}
           <NoteTotal
-            label="Total"
+            label="Estimasi total"
             value={formatRupiah(offer.offered_kg * offer.offered_price_per_kg)}
           />
         </Note>
@@ -141,12 +168,15 @@ interface ReplyFormProps {
   onOutdated: () => void;
 }
 
-function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
+export function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
   const maxKg = offer.offered_kg;
   const [action, setAction] = useState<BuyerReplyAction | null>(null);
+  const { setInvalid, hasErrors } = useNumberErrors();
   const [kg, setKg] = useState(maxKg);
   const [price, setPrice] = useState(offer.offered_price_per_kg);
   const [note, setNote] = useState("");
+  const lock = useRef(false);
+  const [uncertain, setUncertain] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -160,11 +190,16 @@ function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (sending || lock.current) return;
+    if (offerState(offer, Date.now()) !== "open") {
+      onOutdated();
+      return;
+    }
     if (!action) {
       setError("Pilih terima, tawar, atau tolak dulu.");
       return;
     }
-    if (action === "counter" && (kgError || priceError)) {
+    if (action === "counter" && (hasErrors || kgError || priceError)) {
       setError("Perbaiki jumlah atau harga dulu.");
       return;
     }
@@ -178,23 +213,37 @@ function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
       payload.buyer_note = note.trim();
     }
 
+    lock.current = true;
+    const timer = setTimeout(() => setUncertain(true), 12000);
     setSending(true);
     setError(null);
     try {
-      onReplied((await sendBuyerReply(payload)).offer);
+      const result = (await sendBuyerReply(payload)).offer;
+      if (!result?.reply) throw new Error();
+      onReplied(result);
     } catch (cause) {
       if (cause instanceof ApiError && [409, 410].includes(cause.status)) {
+        setUncertain(true);
         // Penawaran sudah dijawab, ditutup, atau lewat tenggat: tampilkan status terbarunya.
         onOutdated();
-      } else if (cause instanceof ApiError && cause.status === 0) {
-        setError(
-          "Koneksi terputus, jawaban belum pasti terkirim. Coba kirim lagi; jawaban yang sama tidak tercatat dua kali.",
-        );
-      } else {
+      } else if (cause instanceof ApiError && [400, 422].includes(cause.status)) {
+        lock.current = false;
+        setUncertain(false);
+        setSending(false);
         setError(messageOf(cause));
+      } else {
+        setUncertain(true);
       }
-      setSending(false);
+    } finally {
+      clearTimeout(timer);
     }
+  }
+
+  if (uncertain) {
+    return <div role="alert" className="mt-5">
+      Jawaban belum bisa dipastikan. Jangan kirim ulang.{" "}
+      <button type="button" className={secondaryButton} onClick={onOutdated}>Periksa status</button>
+    </div>;
   }
 
   return (
@@ -229,9 +278,9 @@ function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
         </div>
       </fieldset>
 
-      {action === "counter" && (
-        <div className="mt-5 grid grid-cols-2 gap-4">
+      <div hidden={action !== "counter"} className="mt-5 grid grid-cols-2 gap-4 [&[hidden]]:hidden">
           <NumberField
+            setInvalid={setInvalid}
             id="counter-kg"
             label="Jumlah (kg)"
             value={kg}
@@ -243,6 +292,7 @@ function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
             error={kgError}
           />
           <NumberField
+            setInvalid={setInvalid}
             id="counter-price"
             label="Harga per kg (Rp)"
             value={price}
@@ -253,13 +303,12 @@ function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
             error={priceError}
           />
           <p className="col-span-2 flex items-baseline justify-between">
-            <span>Total tawaran</span>
+            <span>Estimasi total tawaran</span>
             <output className="text-xl font-semibold tabular-nums">
-              {formatRupiah(kg * price)}
+              {hasErrors ? "-" : formatRupiah(kg * price)}
             </output>
           </p>
-        </div>
-      )}
+      </div>
 
       {action && (
         <div className="mt-5">
@@ -286,7 +335,7 @@ function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
 
       <button
         type="submit"
-        disabled={sending}
+        disabled={sending || (action === "counter" && !!(hasErrors || kgError || priceError))}
         className={`${primaryButton} mt-6 min-h-12 w-full`}
       >
         {sending ? "Mengirim…" : submitLabel(action, offer)}
@@ -299,20 +348,24 @@ function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProps) {
   );
 }
 
-function OfferResult({ offer }: { offer: PublicOffer }) {
+function OfferResult({ offer, now }: { offer: PublicOffer; now: number }) {
+  const state = offerState(offer, now);
+  if (state === "unknown" || (state === "replied" && !offer.reply)) {
+    return <p role="alert">Data penawaran belum lengkap. Muat ulang untuk memeriksa status.</p>;
+  }
   const { reply } = offer;
   if (!reply) {
     return (
       <section role="status" className="mt-7">
         <h2 className="text-lg font-semibold">
-          {offer.state === "expired"
+          {state === "expired"
             ? "Batas menjawab sudah lewat"
             : "Penawaran sudah ditutup"}
         </h2>
         <p className="mt-1 text-slate-700">
-          {offer.state === "expired"
+          {state === "expired" && Number.isFinite(Date.parse(offer.expires_at))
             ? `Penawaran ini berlaku sampai ${formatDateTime(offer.expires_at)}.`
-            : "Koperasi melanjutkan pesanan tanpa menunggu jawaban ini."}
+            : "Penawaran ini tidak menerima balasan lagi."}
         </p>
       </section>
     );
@@ -324,7 +377,7 @@ function OfferResult({ offer }: { offer: PublicOffer }) {
       {reply.action !== "decline" && (
         <p className="mt-1">
           {formatKg(reply.agreed_kg)} dengan harga{" "}
-          {formatRupiah(reply.agreed_price_per_kg)} per kg, total{" "}
+          {formatRupiah(reply.agreed_price_per_kg)} per kg, estimasi total{" "}
           {formatRupiah(reply.agreed_kg * reply.agreed_price_per_kg)}.
         </p>
       )}

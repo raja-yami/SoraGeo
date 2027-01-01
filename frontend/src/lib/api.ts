@@ -83,8 +83,8 @@ export function createRun(
   return post("/api/agent/runs", payload);
 }
 
-export function getRun(runId: string): Promise<AgentRunResponse> {
-  return request(runPath(runId));
+export function getRun(runId: string, signal?: AbortSignal): Promise<AgentRunResponse> {
+  return request(runPath(runId), { cache: "no-store", signal });
 }
 
 export function approveGate1(
@@ -131,7 +131,9 @@ export function getMarketPrices(
 }
 
 export function getOffer(token: string): Promise<PublicOffer> {
-  return request(`/api/offers/${encodeURIComponent(token)}`);
+  return request(`/api/offers/${encodeURIComponent(token)}`, {
+    cache: "no-store", signal: AbortSignal.timeout(8000),
+  });
 }
 
 export function sendBuyerReply(
@@ -141,7 +143,9 @@ export function sendBuyerReply(
 }
 
 export function getRunOffers(runId: string): Promise<RunOffersResponse> {
-  return request(runPath(runId, "/offers"));
+  return request(runPath(runId, "/offers"), {
+    cache: "no-store", signal: AbortSignal.timeout(8000),
+  });
 }
 
 export function continueToGate2(runId: string): Promise<RunOffersResponse> {

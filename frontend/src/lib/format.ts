@@ -3,8 +3,14 @@
 const TIME_ZONE = "Asia/Jakarta";
 export const DAY_MS = 86_400_000;
 
+// Python round() chooses the even integer at an exact half.
+export function roundIdr(value: number): number {
+  const lower = Math.floor(value);
+  return value - lower === 0.5 && lower % 2 === 0 ? lower : Math.round(value);
+}
+
 export function formatRupiah(amount: number): string {
-  return `Rp${Math.round(amount).toLocaleString("id-ID")}`;
+  return `Rp${roundIdr(amount).toLocaleString("id-ID")}`;
 }
 
 export function formatKg(kg: number): string {

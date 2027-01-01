@@ -67,7 +67,7 @@ class BuyerFlow:
         return {
             "status": "waiting_buyer",
             "trace_logs": _with_log(
-                state, "dispatch_offers_gate_1", f"Penawaran dikirim ke {len(offers)} pembeli."
+                state, "dispatch_offers_gate_1", f"Penawaran dibuat untuk {len(offers)} pembeli."
             ),
         }
 

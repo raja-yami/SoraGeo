@@ -24,6 +24,7 @@ CONTRACT_STEPS = {
     "confirm_order_gate_2",
 }
 RUN_KEYS = {
+    "logistics_params",
     "run_id", "thread_id", "status", "goal", "trace_logs", "forecast", "allocations",
     "route_geojson", "uncertainty_alert", "buyer_replies", "final_order",
 }

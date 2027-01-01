@@ -14,21 +14,24 @@ import type {
   PlotFeatureCollection,
   PlotProperties,
 } from "../types/contract";
+import { validHarvestDate } from "../lib/decision";
 import { NdviChart } from "./NdviChart";
 import { primaryButton, textInput } from "./ui";
 
+const DEFAULT_GOAL =
+  "Kapan bawang merah ini siap panen, dan ke siapa sebaiknya dijual?";
 const GOAL_MAX_LENGTH = 500;
 
 interface AgentInputProps {
   plots: PlotFeatureCollection;
   loadingPlots: boolean;
   price: MarketPriceResponse | null;
-  goal: string;
-  onGoalChange: (goal: string) => void;
+  goal: string | null;
+  onGoalChange: (goal: string | null) => void;
   plotCode: string | null;
   onPlotChange: (plotCode: string | null) => void;
   busy: boolean;
-  onSubmit: () => void;
+  onSubmit: (effectiveGoal: string) => void;
 }
 
 export function AgentInput({
@@ -47,9 +50,12 @@ export function AgentInput({
     ({ properties }) => properties.code === plotCode,
   )?.properties;
 
+  const effectiveGoal = goal === null ? DEFAULT_GOAL : goal.trim();
+  const length = Array.from(effectiveGoal).length;
+  const invalidGoal = length < 3 || length > GOAL_MAX_LENGTH;
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (goal.trim()) onSubmit();
+    if (!busy && !invalidGoal) onSubmit(effectiveGoal);
   }
 
   return (
@@ -76,7 +82,7 @@ export function AgentInput({
           <optgroup key={village} label={`Desa ${village}`}>
             {items.map((item) => (
               <option key={item.code} value={item.code}>
-                {item.code}, {item.name}
+                {item.name}
               </option>
             ))}
           </optgroup>
@@ -92,27 +98,45 @@ export function AgentInput({
         <PlotCounts plots={plots} />
       )}
 
-      <label htmlFor="goal" className="mt-5 block font-medium">
-        Tujuan
+      <label className="mt-5 flex min-h-11 items-center gap-2 font-medium">
+        <input type="checkbox" className="size-5 accent-bawang-700"
+          checked={goal !== null}
+          onChange={(event) => onGoalChange(event.target.checked ? "" : null)}
+        />
+        Gunakan arahan khusus (opsional)
       </label>
-      <textarea
-        id="goal"
-        rows={3}
-        required
-        maxLength={GOAL_MAX_LENGTH}
-        value={goal}
-        onChange={(event) => onGoalChange(event.target.value)}
-        className={`${textInput} mt-1.5`}
-      />
+      {goal === null ? (
+        <p className="text-slate-700">Tujuan bawaan: {DEFAULT_GOAL}</p>
+      ) : (
+        <>
+          <label htmlFor="goal">Tujuan khusus</label>
+          <textarea
+            id="goal"
+            rows={3}
+            required
+            aria-invalid={invalidGoal}
+            aria-describedby={invalidGoal ? "goal-error" : undefined}
+            value={goal}
+            onChange={(event) => onGoalChange(event.target.value)}
+            className={`${textInput} mt-1.5`}
+          />
+          {invalidGoal && (
+            <p id="goal-error" role="alert" className="mt-1 text-sm text-red-800">
+              Isi tujuan minimal 3 karakter dan maksimal 500 setelah spasi di awal dan akhir dihapus.
+            </p>
+          )}
+        </>
+      )}
 
       <button
         type="submit"
-        disabled={busy || !goal.trim()}
+        disabled={busy || invalidGoal}
         className={`${primaryButton} mt-5 w-full`}
       >
         Jalankan agen
       </button>
 
+      {plot && <div className="mt-5"><NdviChart plotCode={plot.code} /></div>}
       {price && <PriceReference price={price} />}
     </form>
   );
@@ -140,11 +164,13 @@ function PlotSummary({ plot }: { plot: PlotProperties }) {
   const status = PLOT_STATUS[plotStatus(plot)];
   return (
     <div className="mt-3 rounded-md border border-slate-300 p-3.5">
-      <p className="text-sm font-semibold" style={{ color: status.line }}>
+      <p className="font-medium">{plot.name}</p>
+      <p className="text-sm text-slate-700">{plot.code}</p>
+      <p className="mt-1 text-sm font-semibold" style={{ color: status.line }}>
         {status.label}
       </p>
       <p className="mt-0.5">
-        {plot.est_harvest_date ? (
+        {validHarvestDate(plot.est_harvest_date) ? (
           <>
             Perkiraan panen{" "}
             <strong className="font-semibold">
@@ -152,14 +178,13 @@ function PlotSummary({ plot }: { plot: PlotProperties }) {
             </strong>
           </>
         ) : (
-          "Tanggal panennya belum bisa dipastikan, jadi penawarannya akan ditahan."
+          "Periksa kondisi petak sebelum membuat penawaran."
         )}
       </p>
-      <p className="mt-0.5 mb-4 text-sm text-slate-700">
+      <p className="mt-0.5 text-sm text-slate-700">
         Luas {formatDecimal(plot.area_ha, 2)} ha, data terakhir{" "}
         {formatDate(plot.latest_obs_date)}
       </p>
-      <NdviChart plotCode={plot.code} />
     </div>
   );
 }

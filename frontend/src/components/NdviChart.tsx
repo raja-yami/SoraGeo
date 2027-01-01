@@ -2,6 +2,7 @@
 
 // Dari mana tanggal panen berasal: pengamatan NDVI satu petak dan kurva hasil fit.
 import { type PointerEvent, useEffect, useState } from "react";
+import { validHarvestDate } from "../lib/decision";
 import { getPlotNdvi } from "../lib/api";
 import {
   DAY_MS,
@@ -65,16 +66,24 @@ export function NdviChart({ plotCode, expectedHarvestDate }: NdviChartProps) {
 
 function Plot({ data }: { data: PlotNdviResponse }) {
   const [hoverDate, setHoverDate] = useState<number | null>(null);
-  const { observations, curve } = data;
+  const observations = data.observations.filter(item => validHarvestDate(item.date));
+  if (!observations.length) return null;
+  const curve = (data.curve ?? []).filter(item => validHarvestDate(item.date));
 
   const points = observations.map((item) => ({
     ...item,
     time: Date.parse(item.date),
   }));
   const line = curve.map((item) => ({ ...item, time: Date.parse(item.date) }));
-  const start = points[0].time;
+  const harvest = validHarvestDate(data.harvest_date) ? Date.parse(data.harvest_date) : null;
+  const days = data.harvest_window_days ?? 0;
+  const margin = Number.isFinite(days) && days > 0 ? days * DAY_MS : 0;
+  // A short or missing fitted curve must not truncate the forecast interval.
+  const start = Math.min(points[0].time, line[0]?.time ?? Infinity,
+    harvest === null ? Infinity : harvest - margin);
   const lastSeen = points[points.length - 1].time;
-  const end = Math.max(lastSeen, line.at(-1)?.time ?? lastSeen);
+  const end = Math.max(start + DAY_MS, lastSeen, line.at(-1)?.time ?? lastSeen,
+    harvest === null ? lastSeen : harvest + margin);
   const top = Math.max(
     MIN_TOP,
     ...[...points, ...line].map(({ ndvi }) => Math.ceil(ndvi * 10) / 10),
@@ -87,10 +96,8 @@ function Plot({ data }: { data: PlotNdviResponse }) {
       .map(({ time, ndvi }, index) => `${index ? "L" : "M"}${x(time)},${y(ndvi)}`)
       .join("");
 
-  const harvest = data.harvest_date ? Date.parse(data.harvest_date) : null;
-  const margin = (data.harvest_window_days ?? 0) * DAY_MS;
-  const bandLeft = harvest && Math.max(0, x(harvest - margin));
-  const bandRight = harvest && Math.min(100, x(harvest + margin));
+  const bandLeft = harvest === null ? null : x(harvest - margin);
+  const bandRight = harvest === null ? null : x(harvest + margin);
 
   const hover = hoverDate === null ? null : readingAt(hoverDate);
   function readingAt(time: number) {
@@ -152,7 +159,9 @@ function Plot({ data }: { data: PlotNdviResponse }) {
                 style={{ left: `${bandLeft}%`, width: `${bandRight - bandLeft}%` }}
               />
               <span
-                className="absolute top-0 -translate-x-full pr-1.5 font-medium whitespace-nowrap text-slate-900"
+                className={`absolute top-0 max-w-1/2 font-medium text-slate-900 ${
+                  bandLeft >= 50 ? "-translate-x-full pr-1.5 text-right" : "pl-1.5"
+                }`}
                 style={{ left: `${bandLeft}%` }}
               >
                 {data.is_reliable
@@ -196,7 +205,7 @@ function Plot({ data }: { data: PlotNdviResponse }) {
               className="absolute top-full h-1.5 border-l border-slate-400"
               style={{ left: `${x(time)}%` }}
             >
-              <span className="absolute top-1.5 left-0 -translate-x-1/2 whitespace-nowrap">
+              <span className={`absolute top-1.5 whitespace-nowrap ${x(time) > 90 ? "right-0" : "left-0 -translate-x-1/2"}`}>
                 {formatShortDate(new Date(time).toISOString())}
               </span>
             </span>

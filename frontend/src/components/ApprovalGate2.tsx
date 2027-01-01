@@ -20,10 +20,11 @@ import {
 interface ApprovalGate2Props {
   run: AgentRunResponse;
   busy: boolean;
+  checking?: boolean;
   onDecide: (payload: ApproveGate2Request) => void;
 }
 
-export function ApprovalGate2({ run, busy, onDecide }: ApprovalGate2Props) {
+export function ApprovalGate2({ run, busy, checking, onDecide }: ApprovalGate2Props) {
   const [excluded, setExcluded] = useState<string[]>([]);
   const [cancelling, setCancelling] = useState(false);
 
@@ -72,7 +73,7 @@ export function ApprovalGate2({ run, busy, onDecide }: ApprovalGate2Props) {
       </ul>
       {silentCount > 0 && (
         <p className="mt-3 text-sm text-slate-700">
-          {silentCount} pembeli tidak membalas sampai penawaran ditutup.
+          {silentCount} pembeli belum memiliki balasan tercatat.
         </p>
       )}
 
@@ -81,7 +82,7 @@ export function ApprovalGate2({ run, busy, onDecide }: ApprovalGate2Props) {
           <Note>
             <NoteRow label="Pembeli" value={String(included.length)} />
             <NoteRow label="Jumlah" value={formatKg(totalKg)} />
-            <NoteTotal label="Nilai pesanan" value={formatRupiah(totalValue)} />
+            <NoteTotal label="Estimasi nilai pesanan" value={formatRupiah(totalValue)} />
           </Note>
         </div>
       )}
@@ -99,7 +100,7 @@ export function ApprovalGate2({ run, busy, onDecide }: ApprovalGate2Props) {
             disabled={busy || included.length === 0}
             className={primaryButton}
           >
-            {busy ? "Mengunci…" : `Kunci pesanan ${formatKg(totalKg)}`}
+            {checking ? "Memeriksa status..." : busy ? "Mengunci…" : `Kunci pesanan ${formatKg(totalKg)}`}
           </button>
         )}
         <ConfirmAction

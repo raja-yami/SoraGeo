@@ -4,11 +4,16 @@ Gerbang dilanjutkan dengan Command(resume={interrupt_id: payload}), tidak pernah
 supaya keputusan admin tidak masuk ke interrupt lain (misalnya wait_for_buyers milik P4).
 """
 
+import hashlib
+import json
+import logging
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date
+from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -20,15 +25,28 @@ from pydantic import BaseModel, Field, field_validator
 from app.agent.buyer_flow import order_items
 from app.agent.graph import GATE_1, GATE_2
 from app.agent.planner import GoalRejected
-from app.agent.run_store import load_run, run_response, thread_config, thread_id_for, upsert_run
+from app.agent.run_store import load_run, run_response, thread_config, thread_id_for
 from app.api.deps import get_pool
 from app.clock import now_wib
 from app.config import settings
 from app.errors import ApiError
 from app.geo.repository import GeoRepository
 from app.offers import service
+from app.quant.optimizer import LogisticsParams
 
 router = APIRouter(prefix="/api/agent", tags=["agent"])
+
+logger = logging.getLogger(__name__)
+
+# No run or checkpoint survives GoalRejected. Remember only recent explicit
+# request IDs in this worker, without retaining the goal or the exception.
+_rejected: OrderedDict[UUID, tuple[bytes, str, str]] = OrderedDict()
+_rejected_lock = threading.Lock()
+
+
+def _fingerprint(payload: "CreateRunRequest") -> bytes:
+    return hashlib.sha256(json.dumps([payload.goal, payload.plot_codes]).encode()).digest()
+
 
 RATE_WINDOW_SECONDS = 60.0
 # Batas run yang dilanjutkan bersamaan. Tiap run memegang satu koneksi untuk kunci advisory
@@ -69,6 +87,7 @@ run_limiter = SlidingWindowLimiter()
 
 
 class CreateRunRequest(BaseModel):
+    request_id: UUID | None = None
     goal: str = Field(min_length=3, max_length=1000)
     plot_codes: list[str] = Field(default_factory=list, max_length=12)
 
@@ -123,7 +142,30 @@ def create_run(payload: CreateRunRequest, request: Request) -> dict[str, Any]:
         if unknown:
             raise ApiError(404, "PLOT_NOT_FOUND", f"Petak {', '.join(unknown)} tidak ditemukan.", {"plot_codes": unknown})
 
-    run_id = uuid4()
+    run_id = payload.request_id or uuid4()
+    if payload.request_id is None:
+        return _start(graph, run_id, payload)
+    with _run_lock(pool, run_id):
+        existing = graph.get_state(thread_config(run_id)).values
+        if existing:
+            if existing.get("goal") != payload.goal or existing.get("plot_codes", []) != payload.plot_codes:
+                raise ApiError(409, "REQUEST_CONFLICT", "ID permintaan sudah dipakai untuk penjualan lain.")
+            current = _current(graph, run_id)
+            _check_progress(load_run(pool, run_id), current)
+            return current
+        if load_run(pool, run_id) is not None:
+            raise ApiError(409, "CHECKPOINT_MISSING", "Status belum dapat dipastikan. Jangan kirim ulang.")
+        with _rejected_lock:
+            rejected = _rejected.get(run_id)
+        if rejected is not None:
+            fingerprint, message, reason = rejected
+            if fingerprint != _fingerprint(payload):
+                raise ApiError(409, "REQUEST_CONFLICT", "Gunakan ID baru untuk tujuan yang diperbaiki.")
+            raise ApiError(422, "GOAL_REJECTED", message, {"reason": reason})
+        return _start(graph, run_id, payload)
+
+
+def _start(graph: Any, run_id: UUID, payload: CreateRunRequest) -> dict[str, Any]:
     initial = {
         "run_id": str(run_id),
         "thread_id": thread_id_for(run_id),
@@ -142,23 +184,66 @@ def create_run(payload: CreateRunRequest, request: Request) -> dict[str, Any]:
         graph.invoke(initial, thread_config(run_id))
     except GoalRejected as exc:
         graph.discard(run_id)
+        if payload.request_id is not None:
+            with _rejected_lock:
+                _rejected[run_id] = (_fingerprint(payload), str(exc), exc.reason)
+                if len(_rejected) > 1024:
+                    _rejected.popitem(last=False)
         raise ApiError(422, "GOAL_REJECTED", str(exc), {"reason": exc.reason}) from None
-    return run_response(graph.get_state(thread_config(run_id)).values)
+    return _current(graph, run_id)
+
+
+def _check_progress(cached: dict[str, Any] | None, current: dict[str, Any]) -> None:
+    # A stale projection can lag a checkpoint, but must never reopen an earlier gate.
+    if not cached:
+        return
+    before, after = cached["status"], current["status"]
+    gates = ("waiting_gate_1", "waiting_buyer", "waiting_gate_2")
+    terminal = ("completed", "cancelled", "rejected_uncertainty")
+    if (before in terminal and before != after) or (
+        before in gates and after in gates and gates.index(before) > gates.index(after)
+    ):
+        raise ApiError(409, "CHECKPOINT_CONFLICT", "Tahap penjualan tidak cocok. Periksa status.")
+
+
+def _current(graph: Any, run_id: UUID) -> dict[str, Any]:
+    snapshot = graph.get_state(thread_config(run_id))
+    values = snapshot.values
+    if not values:
+        raise ApiError(404, "RUN_NOT_FOUND", "Run tidak ditemukan.", {"run_id": str(run_id)})
+    _check_identity(values, run_id)
+    status = values.get("status")
+    if status in ("waiting_gate_1", "waiting_gate_2"):
+        gate = GATE_1 if status == "waiting_gate_1" else GATE_2
+        _gate_snapshot(snapshot, gate, status)
+    params = graph.logistics_params
+    return {
+        **run_response(values),
+        "logistics_params": {
+            "capacity_kg": params.capacity_kg,
+            "handling_cost_per_kg": params.handling_cost_per_kg,
+            "freight_cost_per_kg_km": params.freight_cost_per_kg_km,
+        },
+    }
+
+
+def _check_identity(values: dict[str, Any], run_id: UUID) -> None:
+    if str(values.get("run_id")) != str(run_id) or values.get("thread_id", thread_id_for(run_id)) != thread_id_for(run_id):
+        raise ApiError(409, "CHECKPOINT_CONFLICT", "Identitas penjualan tidak cocok. Periksa status.")
 
 
 @router.get("/runs/{run_id}")
 def get_run(run_id: UUID, request: Request) -> dict[str, Any]:
-    """State terbaru dari agent_runs. Bila barisnya belum ada, dibuat dari checkpoint."""
+    """Read the checkpoint under the same lock as admin decisions and buyer resume."""
     pool = get_pool(request)
-    run = load_run(pool, run_id)
-    if run is not None:
-        return run
-    graph = request.app.state.agent_graph
-    values = graph.get_state(thread_config(run_id)).values if graph is not None else {}
-    if not values:
-        raise ApiError(404, "RUN_NOT_FOUND", "Run tidak ditemukan.", {"run_id": str(run_id)})
-    upsert_run(pool, values)
-    return run_response(values)
+    graph = _graph(request)
+    with _run_lock(pool, run_id):
+        current = _current(graph, run_id)
+        cached = load_run(pool, run_id)
+        _check_progress(cached, current)
+        if cached != {k: v for k, v in current.items() if k != "logistics_params"}:
+            graph.sync(thread_config(run_id))
+        return current
 
 
 @router.post("/runs/{run_id}/approve-gate-1")
@@ -166,16 +251,30 @@ def approve_gate_1(run_id: UUID, payload: Gate1Request, request: Request) -> dic
     pool = get_pool(request)
     graph = _graph(request)
     decision = payload.model_dump(mode="json", exclude_none=True)
+    started = time.monotonic()
     with _run_lock(pool, run_id):
+        locked = time.monotonic()
         values, interrupt_id = _pending_gate(graph, run_id, GATE_1, "waiting_gate_1")
+        _check_progress(load_run(pool, run_id), values)
         if payload.decision == "approve":
-            _validate_gate_1_edits(values, payload.edited_allocations or [])
+            # The GET projection can synthesize a thread ID, but dispatch reads the raw checkpoint.
+            if "thread_id" not in values:
+                raise ApiError(409, "CHECKPOINT_CONFLICT", "Identitas penjualan belum lengkap. Periksa status.")
+            _validate_gate_1_edits(values, payload.edited_allocations or [], graph.logistics_params)
+        checked = time.monotonic()
         graph.invoke(Command(resume={interrupt_id: decision}), thread_config(run_id))
-    values = graph.get_state(thread_config(run_id)).values
+        invoked = time.monotonic()
+        values = _current(graph, run_id)
 
     offers = []
     if values["status"] in ("waiting_buyer", "waiting_gate_2"):
         offers = service.list_run_offers(pool, run_id).offers
+    finished = time.monotonic()
+    if finished - started >= 12:
+        logger.warning(
+            "Slow Gate 1 (seconds) lock=%.3f validation=%.3f invoke_sync=%.3f readback=%.3f",
+            locked - started, checked - locked, invoked - checked, finished - invoked,
+        )
     return {
         "run_id": str(run_id),
         "status": values["status"],
@@ -198,6 +297,7 @@ def approve_gate_2(run_id: UUID, payload: Gate2Request, request: Request) -> dic
     decision = payload.model_dump(mode="json", exclude_none=True)
     with _run_lock(pool, run_id):
         values, interrupt_id = _pending_gate(graph, run_id, GATE_2, "waiting_gate_2")
+        _check_progress(load_run(pool, run_id), values)
         if payload.decision == "confirm_order" and not order_items(
             values.get("buyer_replies") or [], payload.excluded_buyer_ids
         ):
@@ -206,8 +306,17 @@ def approve_gate_2(run_id: UUID, payload: Gate2Request, request: Request) -> dic
                 "NO_ORDER_ITEMS",
                 "Tidak ada pembeli yang setuju untuk dimasukkan ke pesanan. Pilih batalkan.",
             )
+        if payload.decision == "confirm_order":
+            forecast = values.get("forecast")
+            harvest = forecast.get("harvest_date") if isinstance(forecast, dict) else None
+            try:
+                valid = isinstance(harvest, str) and date.fromisoformat(harvest).isoformat() == harvest
+            except ValueError:
+                valid = False
+            if not valid:
+                raise ApiError(409, "CHECKPOINT_CONFLICT", "Tanggal panen tidak valid. Periksa status.")
         graph.invoke(Command(resume={interrupt_id: decision}), thread_config(run_id))
-    values = graph.get_state(thread_config(run_id)).values
+        values = _current(graph, run_id)
     return {"run_id": str(run_id), "status": values["status"], "final_order": values.get("final_order")}
 
 
@@ -234,6 +343,11 @@ def _pending_gate(graph: Any, run_id: UUID, gate: str, expected_status: str) -> 
     snapshot = graph.get_state(thread_config(run_id))
     if not snapshot.values:
         raise ApiError(404, "RUN_NOT_FOUND", "Run tidak ditemukan.", {"run_id": str(run_id)})
+    _check_identity(snapshot.values, run_id)
+    return _gate_snapshot(snapshot, gate, expected_status)
+
+
+def _gate_snapshot(snapshot: Any, gate: str, expected_status: str) -> tuple[dict[str, Any], str]:
     status = snapshot.values.get("status")
     pending = [
         item
@@ -241,7 +355,7 @@ def _pending_gate(graph: Any, run_id: UUID, gate: str, expected_status: str) -> 
         for item in task.interrupts
         if isinstance(item.value, dict) and item.value.get("type") == gate
     ]
-    if status != expected_status or not pending:
+    if status != expected_status or len(pending) != 1 or sum(len(t.interrupts) for t in snapshot.tasks) != 1:
         label = "Gate 1" if gate == GATE_1 else "Gate 2"
         raise ApiError(
             409,
@@ -252,7 +366,7 @@ def _pending_gate(graph: Any, run_id: UUID, gate: str, expected_status: str) -> 
     return snapshot.values, pending[0].id
 
 
-def _validate_gate_1_edits(values: dict[str, Any], edits: list[EditedAllocation]) -> None:
+def _validate_gate_1_edits(values: dict[str, Any], edits: list[EditedAllocation], params: LogisticsParams) -> None:
     allocations = {a["buyer_id"]: a for a in values.get("allocations") or []}
     unknown = sorted({e.buyer_id for e in edits} - allocations.keys())
     if unknown:
@@ -273,11 +387,19 @@ def _validate_gate_1_edits(values: dict[str, Any], edits: list[EditedAllocation]
         )
     # Admin boleh melebihi estimasi tengah (UI hanya memberi catatan), tetapi tidak batas atas interval.
     ceiling = (values.get("forecast") or {}).get("volume_ci_high_kg")
-    total = sum(final_kg.values())
+    exact = sum(Decimal(str(kg)) for kg in final_kg.values())
+    total = float(exact)
     if ceiling is not None and total > ceiling:
         raise ApiError(
             422,
             "ALLOCATION_ABOVE_FORECAST",
             f"Total alokasi {total:g} kg melebihi batas atas estimasi panen {ceiling:g} kg.",
             {"total_kg": total, "volume_ci_high_kg": ceiling},
+        )
+
+    if exact > Decimal(str(params.capacity_kg)):
+        raise ApiError(
+            422, "ALLOCATION_ABOVE_CAPACITY",
+            f"Total alokasi melebihi kapasitas armada {params.capacity_kg:g} kg. Kurangi jumlah penawaran.",
+            {"total_kg": total, "capacity_kg": params.capacity_kg},
         )

@@ -21,6 +21,7 @@ persetujuan diproses, dan tanggal yang sudah lewat ditahan sebelum dispatch_offe
 
 from collections.abc import Callable
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
@@ -296,6 +297,8 @@ class AgentNodes:
         forecast = state.get("forecast")
         try:
             harvest = date.fromisoformat(forecast["harvest_date"])
+            if harvest.isoformat() != forecast["harvest_date"]:
+                return None
             return assess_sale_timing(harvest, forecast["harvest_window_days"], today, MIN_LEAD_DAYS)
         except (KeyError, TypeError, ValueError):
             return None
@@ -445,6 +448,8 @@ def apply_gate_1_edits(
             continue
         cost, margin = optimizer.allocation_economics(kg, price, item["distance_km"], params)
         result.append({**item, "allocated_kg": kg, "offer_price_per_kg": price, "est_logistics_cost": cost, "est_net_margin": margin})
+    if sum(Decimal(str(a["allocated_kg"])) for a in result) > Decimal(str(params.capacity_kg)):
+        raise ValueError("Total alokasi melebihi kapasitas armada.")
     return result
 
 
@@ -482,7 +487,9 @@ def build_agent_graph(
     builder.add_edge("dispatch_offers", "await_buyer_replies")
     builder.add_edge("await_buyer_replies", "approval_gate_2")
     builder.add_edge("approval_gate_2", END)
-    return builder.compile(checkpointer=checkpointer)
+    graph = builder.compile(checkpointer=checkpointer)
+    graph.logistics_params = logistics
+    return graph
 
 
 def create_agent_graph(pool: ConnectionPool, settings: Settings) -> RunSyncedGraph:
