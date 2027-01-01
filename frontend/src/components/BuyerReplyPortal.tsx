@@ -241,7 +241,7 @@ export function ReplyForm({ token, offer, onReplied, onOutdated }: ReplyFormProp
 
   if (uncertain) {
     return <div role="alert" className="mt-5">
-      Jawaban belum bisa dipastikan. Jangan kirim ulang.{" "}
+      Jawaban belum bisa dipastikan. Balasan dengan pilihan, jumlah, dan harga yang sama hanya tercatat sekali.{" "}
       <button type="button" className={secondaryButton} onClick={onOutdated}>Periksa status</button>
     </div>;
   }
@@ -363,9 +363,11 @@ function OfferResult({ offer, now }: { offer: PublicOffer; now: number }) {
             : "Penawaran sudah ditutup"}
         </h2>
         <p className="mt-1 text-slate-700">
-          {state === "expired" && Number.isFinite(Date.parse(offer.expires_at))
-            ? `Penawaran ini berlaku sampai ${formatDateTime(offer.expires_at)}.`
-            : "Penawaran ini tidak menerima balasan lagi."}
+          {state === "closed"
+            ? "Koperasi sudah melanjutkan penjualan tanpa balasan Anda. Tautan penawaran ini ditutup permanen."
+            : Number.isFinite(Date.parse(offer.expires_at))
+              ? `Penawaran ini berlaku sampai ${formatDateTime(offer.expires_at)}.`
+              : "Batas waktu untuk membalas penawaran ini sudah berakhir."}
         </p>
       </section>
     );

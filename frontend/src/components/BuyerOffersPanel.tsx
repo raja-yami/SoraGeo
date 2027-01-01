@@ -108,6 +108,8 @@ export function BuyerOffersPanel({
     );
   }
 
+  const unanswered = data.total_count - data.replied_count;
+
   return (
     <section aria-labelledby="offers-title">
       <OfferList data={data} />
@@ -130,7 +132,7 @@ export function BuyerOffersPanel({
             open={confirming}
             onOpenChange={setConfirming}
             trigger="Lanjut tanpa menunggu"
-            question="Lanjutkan dengan balasan yang sudah masuk? Balasan berikutnya mungkin tidak ikut diproses."
+            question={`Lanjutkan dengan balasan yang sudah masuk? Tautan penawaran bagi pembeli yang belum membalas akan ditutup permanen. Saat terakhir diperiksa, ${unanswered} pembeli belum membalas.`}
             confirm={continuing ? "Melanjutkan…" : "Lanjutkan"}
             dismiss="Tetap menunggu"
             busy={continuing}
@@ -144,6 +146,7 @@ export function BuyerOffersPanel({
 
 export function OfferList({ data }: { data: RunOffersResponse }) {
   const notified = data.offers.filter((offer) => offer.notified === true).length;
+  const unanswered = data.total_count - data.replied_count;
 
   return (
     <>
@@ -154,6 +157,9 @@ export function OfferList({ data }: { data: RunOffersResponse }) {
         {data.total_count} penawaran dibuat. Notifikasi berhasil untuk {notified} pembeli,{" "}
         {data.total_count - notified} belum terkonfirmasi.{" "}
         {data.replied_count} dari {data.total_count} pembeli sudah membalas.
+        {!data.can_continue && unanswered > 0 && (
+          <> Tautan penawaran untuk {unanswered} pembeli yang belum membalas sudah ditutup permanen.</>
+        )}
       </p>
 
       <ul className="mt-5 divide-y divide-slate-300 border-y border-slate-300">

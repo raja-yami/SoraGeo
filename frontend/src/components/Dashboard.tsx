@@ -509,8 +509,13 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
         // relative: teks sr-only di dalamnya ikut tergulung panel, bukan memanjangkan halaman.
         className="relative grow scroll-pb-24 px-5 pt-5 outline-none lg:col-start-2 lg:row-start-2 lg:min-h-0 lg:overflow-y-auto lg:border-l lg:border-slate-300"
       >
-        {run && !recovery && (
+        {run && (
           <div className="mb-7">
+            {(recovery || retryId) && (
+              <p className="mb-2 text-sm font-medium text-slate-700">
+                Tahap terakhir yang diketahui
+              </p>
+            )}
             <RunProgress status={run.status} />
           </div>
         )}

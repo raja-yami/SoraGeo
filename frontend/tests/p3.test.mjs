@@ -450,7 +450,12 @@ test("F-05/06 created, notified, manual links and trace agree", () => {
     assert.ok(out.includes("8 penawaran dibuat. Notifikasi berhasil untuk " + count));
     assert.ok(out.includes((8-count) + " belum terkonfirmasi"));
     assert.equal(out.match(/href=/g).length, 8);
-    assert.doesNotMatch(out, /Ditutup|kedaluwarsa|sudah dibaca/);
+    if (can_continue) {
+      assert.doesNotMatch(out, /ditutup permanen/);
+    } else {
+      assert.match(out, /Tautan penawaran untuk 8 pembeli yang belum membalas sudah ditutup permanen/);
+    }
+    assert.doesNotMatch(out, /kedaluwarsa|sudah dibaca/);
   }
   const trace = html(TraceLogPanel, { logs: [{ status: "ok", step: "dispatch_offers_gate_1",
     timestamp: order.locked_at, summary: "Penawaran dikirim ke 8 pembeli." }] });
@@ -480,11 +485,15 @@ test("F-13 slow POST allows read-only recovery, late POST cannot undo result", a
   await ui.tick(12000);
   ui.render();
   assert.match(ui.text(), /belum bisa dipastikan/);
+  assert.match(ui.text(), /Tahap terakhir yang diketahui/);
+  assert.ok(ui.find(p => p.status === "waiting_gate_2"));
+  assert.equal(ui.stage(), undefined);
   reads.push(run("completed", { final_order: order }));
   await ui.manual()();
   release(run("cancelled"));
   await flush(); ui.render();
   assert.equal(ui.stage().run.final_order.order_code, order.order_code);
+  assert.doesNotMatch(ui.text(), /Tahap terakhir yang diketahui/);
   assert.deepEqual(calls, ["POST", "GET"]);
 });
 
@@ -743,6 +752,7 @@ test("F-04/13 counter validates kg, locks duplicate submit and exposes GET on de
   void submit(); void submit();
   await ui.tick(12000);
   ui.render();
+  assert.match(ui.text(), /Balasan dengan pilihan, jumlah, dan harga yang sama hanya tercatat sekali/);
   ui.manual()();
   assert.equal(checks, 1);
   assert.equal(posts.length, 1);
@@ -773,7 +783,10 @@ test("F-13 continue slow response checks offers without reposting", async () => 
     },
   });
   ui.render(); await flush(); ui.render();
-  const send = ui.find(p => p.onConfirm).onConfirm;
+  const confirmation = ui.find(p => p.onConfirm);
+  assert.match(confirmation.question, /ditutup permanen/);
+  assert.match(confirmation.question, /Saat terakhir diperiksa, 1 pembeli belum membalas/);
+  const send = confirmation.onConfirm;
   void send(); void send();
   await ui.tick(12000); ui.render();
   ui.manual()(); ui.render(); await flush(); ui.render();
