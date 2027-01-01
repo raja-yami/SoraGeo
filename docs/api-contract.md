@@ -340,7 +340,13 @@ Ambang ketidakpastian diperiksa lebih dulu. Petak yang intervalnya terlalu lebar
 ---
 
 ### `GET /api/agent/runs/{run_id}`
-Mengambil *state* terbaru dari `agent_runs` (digunakan frontend untuk polling status `waiting_buyer` → `waiting_gate_2` atau memuat ulang halaman tanpa kehilangan progres).
+Status berasal dari checkpoint sesuai ID run dan thread. GET dan kedua keputusan memakai kunci advisory PostgreSQL per run yang sama dengan kelanjutan balasan. Bila salinan `agent_runs` tertinggal, GET mencoba memperbaruinya. Tanpa checkpoint, GET membalas 404. Bila gerbang tidak memiliki satu interrupt yang sesuai atau salinan menunjukkan tahap lebih lanjut, jangan kirim ulang keputusan. Periksa status lagi setelah konflik 409.
+
+POST pembuatan run menerima `request_id` opsional berupa UUID acak baru per operasi. UUID ini menjadi `run_id`, sehingga klien dapat memeriksa GET setelah kehilangan respons. Selama checkpoint tersedia, pengulangan ID dengan tujuan dan daftar petak yang sama mengembalikan status terkini tanpa memulai graf lagi. Perubahan tujuan atau daftar petak dengan ID itu menghasilkan 409. Penolakan `GOAL_REJECTED` tetap menghapus run dan checkpoint. Setiap proses mengingat maksimal 1.024 ID penolakan terakhir beserta sidik masukan dan alasan. Selama masih diingat, pengulangan identik menerima 422 tanpa menjalankan planner lagi dan masukan berbeda menerima 409. Sesudah restart, penggusuran entri atau pindah proses, permintaan bisa dinilai ulang. Gunakan UUID baru setelah memperbaiki tujuan. Batas laju permintaan tetap berlaku. Klien lama boleh menghilangkan ID.
+
+Respons pembuatan dan GET menambah `logistics_params` berisi `capacity_kg`, `handling_cost_per_kg` dan `freight_cost_per_kg_km` dari graf aktif. Gate 1 memeriksa total akhir termasuk baris yang tidak diedit. Kelebihan kapasitas menghasilkan 422 `ALLOCATION_ABOVE_CAPACITY` sebelum pengiriman. Pembulatan rupiah mengikuti Python, dengan nilai tepat setengah menuju bilangan genap. Nilai pesanan dibulatkan sesudah penjumlahan.
+
+Tidak ada migrasi tabel atau perubahan format checkpoint. Untuk kembali ke versi sebelumnya, selesaikan pemeriksaan operasi tertunda dahulu lalu pulihkan pasangan aplikasi lama. Klien lama tidak memiliki pemulihan berbasis ID permintaan dan server lama tidak menegakkan batas armada saat edit.
 
 **Response `200 OK`:** Struktur objek identik dengan response `POST /api/agent/runs` (dengan `buyer_replies` dan `final_order` terisi sesuai tahap).
 

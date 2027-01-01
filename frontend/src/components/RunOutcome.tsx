@@ -1,4 +1,5 @@
 // Akhir sebuah run: ditahan karena data meragukan, selesai, atau dibatalkan.
+import { validHarvestDate } from "../lib/decision";
 import { CheckCircleIcon, WarningIcon } from "@phosphor-icons/react/ssr";
 import { formatDateTime, formatKg, formatRupiah } from "../lib/format";
 import type {
@@ -40,10 +41,12 @@ export function RejectedOutcome({ forecast, alert }: RejectedOutcomeProps) {
         <div className="mt-6 space-y-6">
           {/* Alasan di atas sudah menyebut tanggal yang lewat, jadi catatannya tidak diulang. */}
           <HarvestWindow forecast={forecast} showTimingNote={false} />
-          <NdviChart
-            plotCode={forecast.plot_code}
-            expectedHarvestDate={forecast.harvest_date}
-          />
+          {validHarvestDate(forecast.harvest_date) && forecast.plot_code && (
+            <NdviChart
+              plotCode={forecast.plot_code}
+              expectedHarvestDate={forecast.harvest_date}
+            />
+          )}
         </div>
       )}
 
@@ -77,7 +80,7 @@ export function CompletedOutcome({ order }: { order: FinalOrder }) {
         Pesanan terkunci
       </h2>
       <p className="mt-1 text-slate-700">
-        {order.order_code}, dikunci {formatDateTime(order.locked_at)}
+        {order.order_code}, {order.items.length} pembeli, dikunci {formatDateTime(order.locked_at)}
       </p>
       <div className="mt-5">
         <Note>

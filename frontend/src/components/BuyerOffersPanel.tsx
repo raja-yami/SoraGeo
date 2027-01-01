@@ -29,6 +29,8 @@ export function BuyerOffersPanel({
   const [confirming, setConfirming] = useState(false);
   const [continuing, setContinuing] = useState(false);
 
+  const sent = useRef(false);
+  const [readAttempt, setReadAttempt] = useState(0);
   const onReadyRef = useRef(onReadyForGate2);
   useEffect(() => {
     onReadyRef.current = onReadyForGate2;
@@ -46,7 +48,11 @@ export function BuyerOffersPanel({
       try {
         const latest = await getRunOffers(runId);
         if (!active) return;
-        setData(latest);
+        if (!Array.isArray(latest?.offers) || typeof latest.can_continue !== "boolean" ||
+            latest.offers.length !== latest.total_count || latest.run_id !== runId) {
+          throw new Error();
+        }
+        setData(current => current?.can_continue === false ? current : latest);
         setLoadError(null);
       } catch (cause) {
         if (!active) return;
@@ -61,17 +67,34 @@ export function BuyerOffersPanel({
       active = false;
       clearTimeout(timer);
     };
-  }, [runId, waiting]);
+  }, [runId, waiting, readAttempt]);
 
   async function continueRun() {
+    if (sent.current) return;
+    sent.current = true;
+    const warning = "Kelanjutan belum pasti. Jangan kirim ulang. Status diperiksa otomatis.";
+    const timer = setTimeout(() => {
+      setConfirming(false);
+      setContinueError(warning);
+    }, 12000);
     setContinuing(true);
     setContinueError(null);
     try {
-      setData(await continueToGate2(runId));
+      const result = await continueToGate2(runId);
+      if (result.run_id !== runId || !Array.isArray(result.offers) ||
+          result.offers.length !== result.total_count || result.can_continue !== false) throw new Error();
+      setContinueError(null);
+      setData(current => current?.can_continue === false ? current : result);
     } catch (cause) {
-      setContinueError(messageOf(cause));
+      if (cause instanceof ApiError && [400, 422].includes(cause.status)) {
+        sent.current = false;
+        setContinueError(messageOf(cause));
+      } else {
+        setContinueError(warning);
+      }
     } finally {
-      setContinuing(false);
+      clearTimeout(timer);
+      if (!sent.current) setContinuing(false);
       setConfirming(false);
     }
   }
@@ -89,22 +112,7 @@ export function BuyerOffersPanel({
 
   return (
     <section aria-labelledby="offers-title">
-      <h2 id="offers-title" className="text-2xl font-semibold">
-        Menunggu balasan pembeli
-      </h2>
-      <p role="status" className="mt-1 text-slate-700">
-        {data.replied_count} dari {data.total_count} pembeli sudah membalas.
-      </p>
-
-      <ul className="mt-5 divide-y divide-slate-300 border-y border-slate-300">
-        {data.offers.map((offer) => (
-          <OfferRow
-            key={offer.buyer_id}
-            offer={offer}
-            closed={!data.can_continue}
-          />
-        ))}
-      </ul>
+      <OfferList data={data} />
 
       {error && (
         <div className="mt-4">
@@ -112,18 +120,20 @@ export function BuyerOffersPanel({
         </div>
       )}
 
-      {data.can_continue && (
+      {data.can_continue && continuing && continueError && (
+        <button type="button" className="min-h-11 font-medium underline"
+          onClick={() => setReadAttempt(current => current + 1)}>
+          Periksa status
+        </button>
+      )}
+      {data.can_continue && data.offers.length > 0 && !(continuing && continueError) && (
         <ActionBar>
           <ConfirmAction
             open={confirming}
             onOpenChange={setConfirming}
             trigger="Lanjut tanpa menunggu"
-            question={
-              unanswered > 0
-                ? `Penawaran untuk ${unanswered} pembeli yang belum membalas akan ditutup dan tidak bisa dibuka lagi.`
-                : "Semua pembeli sudah membalas, tetapi agen belum lanjut."
-            }
-            confirm={continuing ? "Melanjutkan…" : "Tutup dan lanjut"}
+            question={`Lanjutkan dengan balasan yang sudah masuk? Tautan penawaran bagi pembeli yang belum membalas akan ditutup permanen. Saat terakhir diperiksa, ${unanswered} pembeli belum membalas.`}
+            confirm={continuing ? "Melanjutkan…" : "Lanjutkan"}
             dismiss="Tetap menunggu"
             busy={continuing}
             onConfirm={continueRun}
@@ -134,7 +144,38 @@ export function BuyerOffersPanel({
   );
 }
 
-function OfferRow({ offer, closed }: { offer: RunOffer; closed: boolean }) {
+export function OfferList({ data }: { data: RunOffersResponse }) {
+  const notified = data.offers.filter((offer) => offer.notified === true).length;
+  const unanswered = data.total_count - data.replied_count;
+
+  return (
+    <>
+      <h2 id="offers-title" className="text-2xl font-semibold">
+        Balasan pembeli
+      </h2>
+      <p role="status" className="mt-1 text-slate-700">
+        {data.total_count} penawaran dibuat. Notifikasi berhasil untuk {notified} pembeli,{" "}
+        {data.total_count - notified} belum terkonfirmasi.{" "}
+        {data.replied_count} dari {data.total_count} pembeli sudah membalas.
+        {!data.can_continue && unanswered > 0 && (
+          <> Tautan penawaran untuk {unanswered} pembeli yang belum membalas sudah ditutup permanen.</>
+        )}
+      </p>
+
+      <ul className="mt-5 divide-y divide-slate-300 border-y border-slate-300">
+        {data.offers.map((offer) => (
+          <OfferRow
+            key={offer.buyer_id}
+            offer={offer}
+          />
+        ))}
+      </ul>
+
+    </>
+  );
+}
+
+function OfferRow({ offer }: { offer: RunOffer }) {
   return (
     <li className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-4">
       <div className="min-w-0">
@@ -143,9 +184,12 @@ function OfferRow({ offer, closed }: { offer: RunOffer; closed: boolean }) {
           Ditawari {formatKg(offer.offered_kg)},{" "}
           {formatRupiah(offer.offered_price_per_kg)} per kg
         </p>
-        <p className="mt-1 break-words">{replySummary(offer, closed)}</p>
+        <p className="mt-1 break-words">{replySummary(offer)}</p>
+        <p className="text-sm text-slate-700">
+          {offer.notified ? "Notifikasi berhasil dikirim" : "Pengiriman notifikasi belum terkonfirmasi"}
+        </p>
       </div>
-      {!offer.reply && !closed && (
+      {!offer.reply && offer.portal_path?.startsWith("/buyer-reply/") && (
         <a
           href={offer.portal_path}
           target="_blank"
@@ -161,8 +205,8 @@ function OfferRow({ offer, closed }: { offer: RunOffer; closed: boolean }) {
   );
 }
 
-function replySummary({ reply }: RunOffer, closed: boolean): string {
-  if (!reply) return closed ? "Ditutup tanpa balasan" : "Belum membalas";
+function replySummary({ reply }: RunOffer): string {
+  if (!reply) return "Belum ada balasan tercatat";
   const note = reply.buyer_note ? ` Catatan: ${reply.buyer_note}` : "";
   switch (reply.action) {
     case "accept":

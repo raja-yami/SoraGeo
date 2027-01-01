@@ -17,6 +17,7 @@ CONTRACT_STEPS = {
     "confirm_order_gate_2",
 }
 RUN_KEYS = {
+    "logistics_params",
     "run_id", "thread_id", "status", "goal", "trace_logs", "forecast", "allocations",
     "route_geojson", "uncertainty_alert", "buyer_replies", "final_order",
 }
@@ -238,3 +239,77 @@ def test_create_run_is_rate_limited(app_client, monkeypatch):
     assert set(limited.json()) == {"error_code", "message", "detail"}
     assert limited.json()["error_code"] == "RATE_LIMITED"
     assert app_client.get("/api/geo/plots").status_code == 200  # Endpoint lain tidak dibatasi.
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_fleet_boundary_before_dispatch(app_client, split):
+    run = start(app_client)
+    rid = run["run_id"]
+    assert run["logistics_params"]["capacity_kg"] == 2500
+    edits = [dict(buyer_id=a["buyer_id"], allocated_kg=0, offer_price_per_kg=33003)
+             for a in run["allocations"]]
+    edits[1]["allocated_kg"] = 120 if split else 0
+    edits[0]["allocated_kg"] = 2500.01 - edits[1]["allocated_kg"]
+    rejected = gate_1(app_client, rid, edited_allocations=edits)
+    assert (rejected.status_code, rejected.json()["error_code"]) == (422, "ALLOCATION_ABOVE_CAPACITY")
+    assert pending(app_client, rid) == ["gate_1"]
+    assert app_client.get(f"/api/agent/runs/{rid}/offers").status_code == 404
+    edits[0]["allocated_kg"] = 2500 - edits[1]["allocated_kg"]
+    assert gate_1(app_client, rid, edited_allocations=edits).json()["offers_dispatched"] == 1 + split
+
+
+def test_request_id_replay_and_conflict(app_client):
+    from uuid import uuid4
+
+    body = {"goal": "Kapan bawang merah siap panen?", "plot_codes": ["BRB-WNS-01"], "request_id": str(uuid4())}
+    first = app_client.post("/api/agent/runs", json=body)
+    assert first.status_code == 200 and first.json()["run_id"] == body["request_id"]
+    assert app_client.post("/api/agent/runs", json=body).json() == first.json()
+    assert app_client.post("/api/agent/runs", json={**body, "goal": "Jual bawang lain"}).status_code == 409
+
+
+def test_checkpoint_wins_during_sync_failure_and_parallel_decisions(app_client, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    run = start(app_client)
+    rid = run["run_id"]
+    graph = app_client.app.state.agent_graph
+    transitions = []
+    invoke = graph.invoke
+
+    def counted(*args, **kwargs):
+        transitions.append(1)
+        return invoke(*args, **kwargs)
+
+    def fail(*args):
+        raise RuntimeError("simulated projection failure")
+
+    monkeypatch.setattr(graph, "invoke", counted)
+    monkeypatch.setattr("app.agent.run_store.upsert_run", fail)
+
+    def race(post):
+        barrier = Barrier(2)
+        def attempt():
+            barrier.wait(timeout=10)
+            return post()
+        with ThreadPoolExecutor(2) as executor:
+            futures = [executor.submit(attempt) for _ in range(2)]
+            responses = sorted([f.result(timeout=30) for f in futures], key=lambda r: r.status_code)
+        assert [r.status_code for r in responses] == [200, 409]
+        return responses[0].json()
+
+    result = race(lambda: gate_1(app_client, rid))
+    assert len(transitions) == 1
+    assert result["offers_dispatched"] == len(run["allocations"])
+    assert db_row(app_client, rid)["status"] == "waiting_gate_1"
+    assert status_of(app_client, rid) == "waiting_buyer"
+    for token in tokens_of(result).values():
+        reply(app_client, token)
+    assert status_of(app_client, rid) == "waiting_gate_2"
+    transitions.clear()
+    done = race(lambda: app_client.post(f"/api/agent/runs/{rid}/approve-gate-2", json={"decision": "confirm_order"}))
+    assert len(transitions) == 1
+    final = app_client.get(f"/api/agent/runs/{rid}").json()
+    assert final["status"] == "completed" and final["final_order"] == done["final_order"]
+    assert sum(log["step"] == "confirm_order_gate_2" for log in final["trace_logs"]) == 1

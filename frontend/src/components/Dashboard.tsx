@@ -26,6 +26,7 @@ import type {
   PlotFeatureCollection,
 } from "../types/contract";
 import { AgentInput } from "./AgentInput";
+import { canRestore, usableRun, resolveDecision, type Recovery, type Receipt } from "../lib/decision";
 import { ApprovalGate1 } from "./ApprovalGate1";
 import { ApprovalGate2 } from "./ApprovalGate2";
 import { BuyerOffersPanel } from "./BuyerOffersPanel";
@@ -37,9 +38,48 @@ import { TraceLogPanel } from "./TraceLogPanel";
 import { ErrorNote, secondaryButton } from "./ui";
 
 const POLL_INTERVAL_MS = 2000;
+const MAX_REPLY_CHECKS = 3;
+const RECOVERY_TIMEOUT_MS = 8000;
+
+// Batasi juga pembacaan body. Respons setelah batas waktu tidak boleh mengubah UI.
+async function readStatus(id: string): Promise<AgentRunResponse | undefined> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(undefined);
+      controller.abort();
+    }, RECOVERY_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([getRun(id, controller.signal), timeout]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const SLOW_AFTER_MS = 12_000;
-const DEFAULT_GOAL =
-  "Kapan bawang merah ini siap panen, dan ke siapa sebaiknya dijual?";
+// Simpan hanya tahap per ID di tab ini. Jangan simpan isi transaksi atau token.
+function marker(id: string, value?: string): string | null {
+  try {
+    const key = id === "" ? "sora:creating" : "sora:stage:" + id;
+    if (value !== undefined) window.sessionStorage.setItem(key, value);
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function gateChannel(id: string) {
+  try {
+    return window.BroadcastChannel ? new window.BroadcastChannel("sora:gate:" + id) : null;
+  } catch {
+    return null;
+  }
+}
+
 const NO_PLOTS: PlotFeatureCollection = {
   type: "FeatureCollection",
   features: [],
@@ -57,13 +97,39 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
   const [mapError, setMapError] = useState<string | null>(null);
 
   const [plotCode, setPlotCode] = useState<string | null>(null);
-  const [goal, setGoal] = useState(DEFAULT_GOAL);
+  const [goal, setGoal] = useState<string | null>(null);
   const [run, setRun] = useState<AgentRunResponse | null>(null);
   const [loadingRunId, setLoadingRunId] = useState(initialRunId);
-  const [busy, setBusy] = useState(false);
+  const checkingGate = useRef(false);
+  const deciding = useRef(false);
+  const generation = useRef(0);
+  const [retryId, setRetryId] = useState<string | null>(null);
+  const [creationUnknown, setCreationUnknown] = useState(false);
+  const [creationId, setCreationId] = useState<string | null>(null);
+  const starting = useRef(false);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  const [activity, setActivity] = useState<"idle" | "checking" | "working">("idle");
+  const busy = activity !== "idle";
   const [awaitingAgent, setAwaitingAgent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [focusedBuyerId, setFocusedBuyerId] = useState<string | null>(null);
+
+  // Segarkan warna peta, legenda dan tombol pada pergantian hari WIB.
+  const hasDates = plots.features.length > 0 || !!run?.forecast;
+  useEffect(() => {
+    if (!hasDates) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function schedule() {
+      const day = 86_400_000;
+      const delay = day - ((Date.now() + 7 * 3_600_000) % day);
+      timer = setTimeout(() => {
+        setPlots(current => ({ ...current }));
+        schedule();
+      }, delay);
+    }
+    schedule();
+    return () => clearTimeout(timer);
+  }, [hasDates]);
 
   const loadMapData = useCallback(async () => {
     setMapError(null);
@@ -88,27 +154,115 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
   }, [loadMapData]);
 
   const showRun = useCallback((next: AgentRunResponse) => {
+    const id = next?.run_id;
+    if (!id) return;
+    window.history.replaceState(null, "", `/?run=${encodeURIComponent(id)}`);
+    if (!canRestore(marker(id), next.status)) {
+      setRetryId(id);
+      return;
+    }
+    if (!usableRun(next)) {
+      if (["completed", "waiting_gate_2", "rejected_uncertainty"].includes(next.status)) {
+        marker(id, next.status);
+      }
+      setRetryId(id);
+      return;
+    }
+    if (marker("") === "pending:" + id) {
+      marker("", "");
+      setCreationUnknown(false);
+      setCreationId(null);
+    }
+    generation.current++;
+    deciding.current = false;
+    setActivity("idle");
+    marker(id, next.status);
+    setRetryId(null);
+    setRecovery(null);
     setRun(next);
     setError(null);
+    setFocusedBuyerId(null);
     if (next.status !== "waiting_buyer") setAwaitingAgent(false);
-    window.history.replaceState(null, "", `/?run=${next.run_id}`);
   }, []);
 
   const restoring = useRef(initialRunId !== null);
   useEffect(() => {
-    if (!initialRunId) return;
-    getRun(initialRunId)
-      .then(showRun)
-      .catch((cause) => {
-        restoring.current = false;
-        setError(messageOf(cause));
-      })
-      .finally(() => setLoadingRunId(null));
+    if (!initialRunId) {
+      const saved = marker("");
+      setCreationUnknown(!!saved);
+      if (saved?.startsWith("pending:")) setCreationId(saved.slice(8));
+      return;
+    }
+    let active = true;
+    void readStatus(initialRunId).then((next) => {
+      if (!active) return;
+      if (next?.run_id === initialRunId) showRun(next);
+      else setRetryId(initialRunId);
+      setLoadingRunId(null);
+    });
+    return () => { active = false; };
   }, [initialRunId, showRun]);
+
+  // Peer tabs send only a hint. Only the server can advance this tab.
+  useEffect(() => {
+    if (!run || retryId || recovery ||
+        (run.status !== "waiting_gate_1" && run.status !== "waiting_gate_2")) return;
+    const previous = run;
+    let active = true;
+    let queued = false;
+    let reading = false;
+    async function refresh() {
+      if (!active || deciding.current) return;
+      if (reading) { queued = true; return; }
+      reading = true;
+      const revision = generation.current;
+      checkingGate.current = true;
+      setActivity("checking");
+      const next = await readStatus(previous.run_id);
+      if (!active) return;
+      reading = false;
+      if (revision !== generation.current) return;
+      if (queued) {
+        queued = false;
+        void refresh();
+        return;
+      }
+      checkingGate.current = false;
+      setActivity("idle");
+      if (!next || next.run_id !== previous.run_id || !usableRun(next) ||
+          !canRestore(previous.status, next.status)) {
+        setRetryId(previous.run_id);
+      } else if (next.status !== previous.status) {
+        showRun(next);
+      }
+    }
+    const channel = gateChannel(previous.run_id);
+    channel?.addEventListener("message", refresh);
+    window.addEventListener?.("focus", refresh);
+    window.addEventListener?.("pageshow", refresh);
+    return () => {
+      active = false;
+      checkingGate.current = false;
+      channel?.close();
+      window.removeEventListener?.("focus", refresh);
+      window.removeEventListener?.("pageshow", refresh);
+    };
+  }, [run, retryId, recovery, showRun]);
+
+  async function retryRead(id: string) {
+    if (deciding.current) return;
+    deciding.current = true;
+    setActivity("working");
+    const next = await readStatus(id);
+    if (next?.run_id === id) showRun(next);
+    else setError("Status belum tersedia. Periksa lagi tanpa mengirim ulang.");
+    deciding.current = false;
+    setActivity("idle");
+  }
 
   // Polling hanya saat agen bekerja. Saat menunggu pembeli, BuyerOffersPanel yang memantau.
   const runId = run?.run_id;
-  const polling = run?.status === "running" || awaitingAgent;
+  const polling = run?.status === "running" && !retryId;
   useEffect(() => {
     if (!runId || !polling) return;
     const id = runId;
@@ -116,15 +270,14 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
     let timer = setTimeout(poll, POLL_INTERVAL_MS);
     // Permintaan berikutnya menunggu yang ini selesai, supaya jawaban lama tidak menimpa yang baru.
     async function poll() {
-      try {
-        const latest = await getRun(id);
-        if (!active) return;
-        showRun(latest);
-      } catch (cause) {
-        if (!active) return;
-        setError(messageOf(cause));
-        if (cause instanceof ApiError && cause.status === 404) return;
+      const latest = await readStatus(id);
+      if (!active) return;
+      if (latest?.run_id !== id) {
+        setRetryId(id);
+        return;
       }
+      showRun(latest);
+      if (latest.status !== "running") return;
       timer = setTimeout(poll, POLL_INTERVAL_MS);
     }
     return () => {
@@ -132,6 +285,33 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
       clearTimeout(timer);
     };
   }, [runId, polling, showRun]);
+
+  // Setelah balasan ditutup, salinan lama tidak boleh membuka Gate 1 lagi.
+  useEffect(() => {
+    if (!awaitingAgent || run?.status !== "waiting_buyer") return;
+    const previous = run;
+    const pending: Recovery = { gate: "waiting_buyer", result: "replies_closed" };
+    let active = true;
+    let attempts = 0;
+    let timer = setTimeout(check, POLL_INTERVAL_MS);
+    async function check() {
+      const latest = await readStatus(previous.run_id);
+      if (!active) return;
+      const resolved = resolveDecision(previous, pending, latest);
+      if (resolved) {
+        showRun(resolved);
+      } else if (++attempts < MAX_REPLY_CHECKS) {
+        timer = setTimeout(check, POLL_INTERVAL_MS);
+      } else {
+        setAwaitingAgent(false);
+        setRecovery(pending);
+      }
+    }
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [awaitingAgent, run, showRun]);
 
   // Setelah tahap berganti, pindahkan fokus ke isi panel yang baru. Run yang dipulihkan
   // dari URL tidak ikut, supaya fokus tidak meloncat saat halaman baru dibuka.
@@ -151,37 +331,125 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
     panel.focus({ preventScroll: true });
   }, [status]);
 
-  async function start() {
-    setBusy(true);
+  async function start(effectiveGoal: string) {
+    if (starting.current) return;
+    if (creationUnknown || marker("")) {
+      setCreationUnknown(true);
+      return;
+    }
+    starting.current = true;
+    const requestId = window.crypto?.randomUUID?.();
+    setCreationId(requestId ?? null);
+    marker("", requestId ? "pending:" + requestId : "pending");
+    setActivity("working");
     setError(null);
+    const revision = generation.current;
+    const timer = setTimeout(() => setCreationUnknown(true), SLOW_AFTER_MS);
     try {
-      showRun(
-        await createRun({
-          goal: goal.trim(),
-          ...(plotCode && { plot_codes: [plotCode] }),
-        }),
-      );
+      const next = await createRun({
+        request_id: requestId,
+        goal: effectiveGoal,
+        ...(plotCode && { plot_codes: [plotCode] }),
+      });
+      if (revision !== generation.current) return;
+      if (!next?.run_id) throw new Error();
+      showRun(next);
+      marker("", "");
+      setCreationUnknown(false);
     } catch (cause) {
-      setError(messageOf(cause));
+      if (revision !== generation.current) return;
+      if (cause instanceof ApiError && [400, 401, 403, 404, 422, 429].includes(cause.status)) {
+        marker("", "");
+        setCreationUnknown(false);
+        setError(messageOf(cause));
+      } else {
+        setCreationUnknown(true);
+      }
     } finally {
-      setBusy(false);
+      clearTimeout(timer);
+      starting.current = false;
+      setActivity("idle");
     }
   }
 
-  async function decide(id: string, send: () => Promise<unknown>) {
-    setBusy(true);
+  async function checkDecision(previous: AgentRunResponse, pending: Recovery) {
+    const current = generation.current;
+    const resolved = resolveDecision(previous, pending) ??
+      resolveDecision(previous, pending, await readStatus(previous.run_id));
+    if (generation.current !== current) return;
+    if (resolved) {
+      setRecovery(null);
+      showRun(resolved);
+    } else {
+      setRecovery(pending);
+    }
+  }
+
+  async function decide(previous: AgentRunResponse, send: () => Promise<Receipt>) {
+    if (checkingGate.current || deciding.current || recovery || retryId) return;
+    deciding.current = true;
+    setActivity("working");
     setError(null);
+    const current = generation.current;
+    const gate = previous.status;
+    marker(previous.run_id, "pending:" + gate);
+    const timer = setTimeout(() => {
+      setRecovery({ gate, result: "unknown" });
+      deciding.current = false;
+      setActivity("idle");
+    }, SLOW_AFTER_MS);
     try {
-      await send();
-      showRun(await getRun(id));
-    } catch (cause) {
-      if (cause instanceof ApiError && cause.status === 409) {
-        // Keputusan sudah diambil di tab lain: tampilkan tahap yang sebenarnya.
-        await getRun(id).then(showRun).catch(() => undefined);
+      let pending: Recovery;
+      try {
+        const receipt = await send();
+        if (generation.current !== current) return;
+        pending = receipt?.run_id === previous.run_id && !!receipt.status
+          ? { gate, result: "accepted", receipt }
+          : { gate, result: "unknown" };
+      } catch (cause) {
+        if (generation.current !== current) return;
+        if (cause instanceof ApiError && [400, 401, 403, 422].includes(cause.status)) {
+          generation.current++;
+          deciding.current = false;
+          setActivity("idle");
+          marker(previous.run_id, gate);
+          setRecovery(null);
+          setError(messageOf(cause));
+          return;
+        }
+        const conflict = cause instanceof ApiError && cause.status === 409;
+        pending = { gate, result: conflict ? "conflict" : "unknown" };
       }
-      setError(messageOf(cause));
+      clearTimeout(timer);
+      if (pending.receipt && pending.receipt.status !== gate &&
+          canRestore("pending:" + gate, pending.receipt.status)) {
+        marker(previous.run_id, pending.receipt.status);
+      }
+      const channel = gateChannel(previous.run_id);
+      channel?.postMessage("refresh");
+      channel?.close();
+      await checkDecision(previous, pending);
     } finally {
-      setBusy(false);
+      clearTimeout(timer);
+      if (generation.current === current) {
+        deciding.current = false;
+        setActivity("idle");
+      }
+    }
+  }
+
+  async function refreshDecision() {
+    if (!run || !recovery || deciding.current) return;
+    const current = generation.current;
+    deciding.current = true;
+    setActivity("working");
+    try {
+      await checkDecision(run, recovery);
+    } finally {
+      if (current === generation.current) {
+        deciding.current = false;
+        setActivity("idle");
+      }
     }
   }
 
@@ -191,7 +459,9 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
     window.location.assign("/");
   }
 
-  const allocatedIds = run?.allocations.map((item) => item.buyer_id) ?? [];
+  const final = run?.status === "completed";
+  const selected = final ? run.final_order?.items : run?.allocations;
+  const allocatedIds = Array.isArray(selected) ? selected.map(item => item?.buyer_id).filter(Boolean) : [];
   const working = busy && !run;
 
   return (
@@ -222,10 +492,13 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
 
       <MapView
         plots={plots}
-        buyers={buyers}
-        routeGeoJson={run?.route_geojson}
+        buyers={final ? {
+          ...buyers,
+          features: buyers.features.filter(buyer => allocatedIds.includes(buyer.properties.id)),
+        } : buyers}
+        routeGeoJson={final ? null : run?.route_geojson}
         selectedPlotCode={run?.forecast?.plot_code ?? plotCode}
-        highlightedBuyerIds={focusedBuyerId ? [focusedBuyerId] : allocatedIds}
+        highlightedBuyerIds={!final && focusedBuyerId ? [focusedBuyerId] : allocatedIds}
         onSelectPlot={run || busy ? undefined : setPlotCode}
         className="h-[42dvh] shrink-0 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:h-full"
       />
@@ -238,6 +511,11 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
       >
         {run && (
           <div className="mb-7">
+            {(recovery || retryId) && (
+              <p className="mb-2 text-sm font-medium text-slate-700">
+                Tahap terakhir yang diketahui
+              </p>
+            )}
             <RunProgress status={run.status} />
           </div>
         )}
@@ -264,8 +542,46 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
 
         {loadingRunId ? (
           <p role="status">Memuat penjualan terakhir…</p>
+        ) : retryId ? (
+          <div role="alert">
+            <p>Data penjualan belum lengkap atau belum terbaru. Jangan kirim ulang.</p>
+            <button className={secondaryButton} disabled={busy} onClick={() => retryRead(retryId)}>
+              Periksa status
+            </button>
+          </div>
+        ) : creationUnknown && !run ? (
+          <div role="alert">
+            <p>Permintaan mungkin sudah diterima. Memulai lagi dapat membuat penjualan ganda.</p>
+            {creationId && <button className={secondaryButton} onClick={() => retryRead(creationId)}>
+              Periksa status
+            </button>}
+            {!busy && <button className={secondaryButton} onClick={() => {
+              marker("", "");
+              setCreationUnknown(false);
+            }}>Kembali ke formulir</button>}
+          </div>
+        ) : recovery ? (
+          <div role="status">
+            <p>
+              {recovery.result === "accepted"
+                ? "Keputusan diterima."
+                : recovery.result === "conflict"
+                  ? "Tahap persetujuan sudah berubah."
+                  : recovery.result === "replies_closed"
+                    ? "Agen sedang melanjutkan proses."
+                    : "Keputusan belum bisa dipastikan."}{" "}
+              Status terbaru belum tersedia. Jangan kirim ulang.
+            </p>
+            <button type="button" disabled={busy} onClick={refreshDecision}
+              className={`${secondaryButton} mt-3`}>
+              {busy ? "Memeriksa..." : "Periksa status"}
+            </button>
+          </div>
         ) : working || run?.status === "running" ? (
-          <Working />
+          <>
+            {working && <p role="status">Jangan muat ulang sebelum ID tersedia. Mengulang permintaan dapat membuat penjualan ganda.</p>}
+            <Working />
+          </>
         ) : run ? (
           <div
             key={run.status}
@@ -275,13 +591,17 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
               run={run}
               buyers={buyers}
               busy={busy}
+              checking={activity === "checking"}
               onGate1={(payload) =>
-                decide(run.run_id, () => approveGate1(run.run_id, payload))
+                decide(run, () => approveGate1(run.run_id, payload))
               }
               onGate2={(payload) =>
-                decide(run.run_id, () => approveGate2(run.run_id, payload))
+                decide(run, () => approveGate2(run.run_id, payload))
               }
-              onRepliesClosed={() => setAwaitingAgent(true)}
+              onRepliesClosed={() => {
+                marker(run.run_id, "pending:waiting_buyer");
+                setAwaitingAgent(true);
+              }}
               onFocusBuyer={setFocusedBuyerId}
             />
           </div>
@@ -301,7 +621,7 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
 
         {run && (
           <div className="mt-9">
-            <TraceLogPanel logs={run.trace_logs} />
+            <TraceLogPanel logs={Array.isArray(run.trace_logs) ? run.trace_logs : []} />
           </div>
         )}
 
@@ -350,6 +670,7 @@ interface RunStageProps {
   run: AgentRunResponse;
   buyers: BuyerFeatureCollection;
   busy: boolean;
+  checking: boolean;
   onGate1: ComponentProps<typeof ApprovalGate1>["onDecide"];
   onGate2: ComponentProps<typeof ApprovalGate2>["onDecide"];
   onRepliesClosed: () => void;
@@ -360,6 +681,7 @@ function RunStage({
   run,
   buyers,
   busy,
+  checking,
   onGate1,
   onGate2,
   onRepliesClosed,
@@ -372,6 +694,7 @@ function RunStage({
           run={run}
           buyers={buyers}
           busy={busy}
+          checking={checking}
           onDecide={onGate1}
           onFocusBuyer={onFocusBuyer}
         />
@@ -381,7 +704,7 @@ function RunStage({
         <BuyerOffersPanel runId={run.run_id} onReadyForGate2={onRepliesClosed} />
       );
     case "waiting_gate_2":
-      return <ApprovalGate2 run={run} busy={busy} onDecide={onGate2} />;
+      return <ApprovalGate2 run={run} busy={busy} checking={checking} onDecide={onGate2} />;
     case "rejected_uncertainty":
       return run.uncertainty_alert ? (
         <RejectedOutcome forecast={run.forecast} alert={run.uncertainty_alert} />

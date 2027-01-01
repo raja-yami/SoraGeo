@@ -4,11 +4,12 @@ import type {
   PlotFeatureCollection,
   PlotProperties,
 } from "../types/contract";
+import { validHarvestDate } from "./decision";
 import { daysUntil } from "./format";
 
 const NEAR_HARVEST_DAYS = 10;
 
-export type PlotStatus = "near_harvest" | "growing" | "past_harvest" | "cloudy";
+export type PlotStatus = "near_harvest" | "growing" | "past_harvest" | "cloudy" | "unknown";
 
 export const PLOT_STATUS: Record<
   PlotStatus,
@@ -19,7 +20,8 @@ export const PLOT_STATUS: Record<
     fill: "#f59e0b",
     line: "#b45309",
   },
-  growing: { label: "Masih tumbuh", fill: "#16a34a", line: "#15803d" },
+  unknown: { label: "Tanggal panen belum diketahui", fill: "#94a3b8", line: "#475569" },
+  growing: { label: "Panen lebih dari 10 hari lagi", fill: "#16a34a", line: "#15803d" },
   past_harvest: {
     label: "Tanggal panen sudah lewat",
     fill: "#64748b",
@@ -37,9 +39,9 @@ export const BUYER_TYPE: Record<BuyerType, { label: string; color: string }> = {
 
 export function plotStatus(plot: PlotProperties): PlotStatus {
   if (plot.is_noisy_demo) return "cloudy";
-  // Tanpa tanggal panen berarti tanamannya masih terlalu muda untuk diperkirakan.
-  if (!plot.est_harvest_date) return "growing";
+  if (!validHarvestDate(plot.est_harvest_date)) return "unknown";
   const days = daysUntil(plot.est_harvest_date);
+  if (!Number.isFinite(days)) return "unknown";
   if (days < 0) return "past_harvest";
   return days <= NEAR_HARVEST_DAYS ? "near_harvest" : "growing";
 }

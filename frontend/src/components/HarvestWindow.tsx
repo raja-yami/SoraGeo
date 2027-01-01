@@ -1,5 +1,6 @@
 // Kalender jendela panen: seberapa lebar tanggal panen bisa meleset dibanding batas aman.
 // Skalanya sama untuk semua petak, jadi petak yang meragukan langsung terlihat lebih lebar.
+import { validHarvestDate } from "../lib/decision";
 import { DAY_MS, daysUntil, formatDate, formatDecimal } from "../lib/format";
 import type { ForecastData } from "../types/contract";
 
@@ -18,7 +19,11 @@ export function HarvestWindow({
   forecast,
   showTimingNote = true,
 }: HarvestWindowProps) {
+  if (!validHarvestDate(forecast.harvest_date)) {
+    return <p>Tanggal panen belum diketahui.</p>;
+  }
   const margin = forecast.harvest_window_days;
+  if (!Number.isFinite(margin) || margin < 0) return <p>Rentang panen belum diketahui.</p>;
   const side = Math.max(MIN_DAYS_EACH_SIDE, Math.ceil(margin) + 1);
   const dayCount = side * 2 + 1;
   const center = Date.parse(`${forecast.harvest_date.slice(0, 10)}T00:00:00Z`);
@@ -110,7 +115,7 @@ function TimingNote({ daysLeft }: { daysLeft: number }) {
   return (
     <p className="mt-3 rounded-md bg-amber-50 px-3 py-2.5 text-amber-900">
       {daysLeft < 0
-        ? `Perkiraan tanggal panen ini sudah lewat ${-daysLeft} hari. Pastikan dulu bawangnya belum dipanen atau terjual.`
+        ? `Perkiraan tanggal panen ini sudah lewat ${-daysLeft} hari. Agen akan memeriksa kembali tanggal sebelum mengirim penawaran.`
         : `Panennya ${daysLeft === 0 ? "hari ini" : `tinggal ${daysLeft} hari lagi`}, sedangkan pembeli diberi waktu ${REPLY_DAYS} hari untuk membalas.`}
     </p>
   );

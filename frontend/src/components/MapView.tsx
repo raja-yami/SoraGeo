@@ -11,6 +11,7 @@ import type {
   StyleSpecification,
 } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
+import { validHarvestDate } from "../lib/decision";
 import { formatDate, formatDecimal, formatKg, formatRupiah } from "../lib/format";
 import {
   BUYER_TYPE,
@@ -66,7 +67,7 @@ const EMPTY_ROUTE: RouteGeoJson = {
 
 // Peta dasar abu-abu supaya warna petak, pembeli, dan rute yang menonjol.
 const BASEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/positron";
-const BASEMAP_TIMEOUT_MS = 5000;
+const BASEMAP_SLOW_MS = 5000;
 
 const OSM_FALLBACK_STYLE: StyleSpecification = {
   version: 8,
@@ -103,17 +104,18 @@ export interface MapViewProps {
   className?: string;
 }
 
-async function loadBasemap(): Promise<string | StyleSpecification> {
-  const url = process.env.NEXT_PUBLIC_MAP_STYLE_URL?.trim() || BASEMAP_STYLE_URL;
-  try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(BASEMAP_TIMEOUT_MS),
-    });
-    if (response.ok) return url;
-  } catch {
-    // Layanan peta dasar tidak terjangkau: pakai ubin OpenStreetMap di bawah.
-  }
-  return OSM_FALLBACK_STYLE;
+export function watchLegend(media: MediaQueryList, update: (open: boolean) => void) {
+  const sync = () => update(media.matches);
+  sync();
+  media.addEventListener("change", sync);
+  return () => media.removeEventListener("change", sync);
+}
+
+type MapMode = "primary" | "raster" | "unavailable";
+
+export function mapFailure(mode: MapMode, kind: "style" | "webgl" | "tile"): MapMode {
+  if (kind === "tile") return mode;
+  return kind === "style" && mode === "primary" ? "raster" : "unavailable";
 }
 
 function centerOf(points: LonLat[]): LonLat {
@@ -233,7 +235,7 @@ function buildPlotPopupContent(plot: PlotProperties): HTMLElement {
 
   const harvest = document.createElement("div");
   harvest.className = "text-slate-700";
-  harvest.textContent = plot.est_harvest_date
+  harvest.textContent = validHarvestDate(plot.est_harvest_date)
     ? `Perkiraan panen ${formatDate(plot.est_harvest_date)}`
     : "Tanggal panen belum bisa dipastikan";
 
@@ -321,11 +323,13 @@ export function MapView({
   const mapRef = useRef<MapLibreMap | null>(null);
   const popupRef = useRef<Popup | null>(null);
   const [isLoaded, setIsLoaded] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [mode, setMode] = useState<MapMode>("primary");
   const [legendOpen, setLegendOpen] = useState(false);
 
   // Legenda terbuka hanya kalau petanya cukup lebar untuk menampungnya.
   useEffect(() => {
-    setLegendOpen(window.matchMedia("(min-width: 64rem)").matches);
+    return watchLegend(window.matchMedia("(min-width: 64rem)"), setLegendOpen);
   }, []);
 
   // Refs untuk mencegah listener MapLibre stale tanpa recreate instance peta
@@ -352,7 +356,7 @@ export function MapView({
   // Inisialisasi MapLibre GL secara dinamis hanya di browser (aman dari SSR Next.js)
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) {
+    if (!container || mode === "unavailable") {
       return;
     }
 
@@ -360,11 +364,21 @@ export function MapView({
     let mapInstance: MapLibreMap | null = null;
     let activePopup: Popup | null = null;
 
+    let ready = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    function fail(kind: "style" | "webgl" | "tile") {
+      if (isCancelled) return;
+      const next = mapFailure(mode, kind);
+      if (next === mode) return;
+      isCancelled = true;
+      setMode(next);
+    }
+
     async function initMap(): Promise<void> {
-      const [maplibreModule, mapStyle] = await Promise.all([
-        import("maplibre-gl"),
-        loadBasemap(),
-      ]);
+      const maplibreModule = await import("maplibre-gl");
+      const mapStyle = mode === "raster"
+        ? OSM_FALLBACK_STYLE
+        : process.env.NEXT_PUBLIC_MAP_STYLE_URL?.trim() || BASEMAP_STYLE_URL;
       if (isCancelled || !containerRef.current) {
         return;
       }
@@ -377,23 +391,41 @@ export function MapView({
         attributionControl: { compact: true },
       });
 
+      mapInstance = map;
+      map.on("webglcontextlost", () => fail("webgl"));
+      map.on("error", (event) => {
+        if ("tile" in event || "sourceId" in event) return fail("tile");
+        if (!ready) fail("style");
+      });
+      // "load" juga menunggu sumber dan ubin. Lambat belum berarti gagal.
+      timer = setTimeout(() => {
+        if (!isCancelled && !ready) setSlow(true);
+      }, BASEMAP_SLOW_MS);
+
       const popup = new maplibreModule.Popup({
         closeButton: false,
         closeOnClick: false,
         offset: 12,
       });
 
+      activePopup = popup;
       map.addControl(
         new maplibreModule.NavigationControl({ showCompass: false }),
         "top-right",
       );
 
-      mapInstance = map;
-      activePopup = popup;
       mapRef.current = map;
       popupRef.current = popup;
 
-      map.on("load", () => {
+      map.once("load", () => {
+        try {
+          installLayers();
+        } catch {
+          fail("style");
+        }
+      });
+
+      function installLayers() {
         if (isCancelled) {
           return;
         }
@@ -583,21 +615,26 @@ export function MapView({
         map.on("zoom", updateScale);
         updateScale();
 
+        ready = true;
+        clearTimeout(timer);
+        setSlow(false);
         setIsLoaded(true);
-      });
+      }
     }
 
-    void initMap();
+    void initMap().catch(() => fail("webgl"));
 
     return () => {
       isCancelled = true;
+      clearTimeout(timer);
+      setSlow(false);
       setIsLoaded(false);
       activePopup?.remove();
       popupRef.current = null;
       mapInstance?.remove();
       mapRef.current = null;
     };
-  }, []);
+  }, [mode]);
 
   // Sinkronkan sumber data poligon petak
   useEffect(() => {
@@ -722,9 +759,26 @@ export function MapView({
       aria-label="Peta geospasial Kabupaten Brebes"
       className={`relative w-full overflow-hidden bg-slate-100 ${className}`}
     >
-      <div ref={containerRef} className="h-full w-full" />
+      {mode === "unavailable" ? (
+        <div className="flex h-full flex-col items-center justify-center gap-3 px-5 text-center" role="status">
+          <p>Peta tidak tersedia. {onSelectPlot && "Pilih petak dari daftar."}</p>
+          <button type="button" className="min-h-11 font-semibold text-bawang-700 underline"
+            onClick={() => setMode("primary")}>
+            Coba muat peta lagi
+          </button>
+        </div>
+      ) : (
+        <div key={mode} ref={containerRef} className="h-full w-full" />
+      )}
+
+      {slow && mode !== "unavailable" && (
+        <p role="status" className="absolute inset-x-3 bottom-8 rounded-md bg-white p-2 text-sm shadow-md">
+          Peta masih dimuat. {onSelectPlot && "Kamu tetap bisa memilih petak dari daftar."}
+        </p>
+      )}
 
       <details
+        hidden={mode === "unavailable"}
         open={legendOpen}
         onToggle={(event) => setLegendOpen(event.currentTarget.open)}
         className="absolute top-3 left-3 max-w-[calc(100%-4.5rem)] lg:top-auto lg:bottom-3 rounded-md bg-white px-3 py-2 text-sm text-slate-800 shadow-md ring-1 ring-slate-900/15"

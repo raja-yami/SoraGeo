@@ -6,7 +6,7 @@ const STEP_LABELS: Record<string, string> = {
   fetch_ndvi_timeseries: "Mengambil data NDVI",
   predict_harvest_stats: "Menghitung perkiraan panen",
   match_buyers_and_route: "Mencocokkan pembeli dan rute",
-  dispatch_offers_gate_1: "Mengirim penawaran",
+  dispatch_offers_gate_1: "Memproses penawaran",
   process_buyer_replies: "Mengumpulkan balasan pembeli",
   confirm_order_gate_2: "Keputusan akhir pesanan",
 };
@@ -58,7 +58,9 @@ export function TraceLogPanel({ logs }: { logs: TraceLogItem[] }) {
               </time>
             </div>
             <p className="mt-0.5 text-sm break-words text-slate-700">
-              {log.summary}
+              {log.step === "dispatch_offers_gate_1"
+                ? log.summary.replace(/Penawaran dikirim ke (\d+) pembeli/g, "$1 penawaran dibuat")
+                : log.summary}
             </p>
           </li>
         ))}

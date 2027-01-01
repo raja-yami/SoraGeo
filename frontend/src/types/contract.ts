@@ -134,6 +134,7 @@ export interface MarketPriceResponse {
 
 // 3. Agentic Workflow & Dual HITL (routes_agent.py)
 export interface CreateAgentRunRequest {
+  request_id?: string;
   goal: string;
   plot_codes?: string[];
 }
@@ -218,6 +219,11 @@ export interface FinalOrder {
 }
 
 export interface AgentRunResponse {
+  logistics_params?: {
+    capacity_kg: number;
+    handling_cost_per_kg: number;
+    freight_cost_per_kg_km: number;
+  };
   run_id: string;
   thread_id: string;
   status: RunStatus;
