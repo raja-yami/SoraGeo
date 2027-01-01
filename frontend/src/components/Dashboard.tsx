@@ -552,13 +552,13 @@ export function Dashboard({ initialRunId }: { initialRunId: string | null }) {
         ) : creationUnknown && !run ? (
           <div role="alert">
             <p>Permintaan mungkin sudah diterima. Memulai lagi dapat membuat penjualan ganda.</p>
-            {creationId && <button className={secondaryButton} onClick={() => retryRead(creationId)}>
-              Periksa status
-            </button>}
-            {!busy && <button className={secondaryButton} onClick={() => {
-              marker("", "");
-              setCreationUnknown(false);
-            }}>Kembali ke formulir</button>}
+            {creationId ? (
+              <button type="button" className={secondaryButton} onClick={() => retryRead(creationId)}>
+                Periksa status
+              </button>
+            ) : (
+              <p>ID permintaan tidak tersedia di tab ini. Hubungi pengelola untuk memeriksa status penjualan.</p>
+            )}
           </div>
         ) : recovery ? (
           <div role="status">
